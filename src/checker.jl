@@ -6,23 +6,37 @@ using Dates: Dates
 using CSV: CSV
 using Try: Try
 
+function check_time_requirement(
+    df::T; min_time = 730, last_days = 5 * 365
+) where {T<:DataFrames.AbstractDataFrame}
+end
+
 """
-    run_checker(url::T) where {T<:AbstractString}
+    create_time_in_canada_csv(
+        df::T; outdir = outdir()
+    ) where {T<:DataFrames.AbstractDataFrame}
 
 Run the PR checker and write the results to a CSV file.
 """
-function run_checker(url::T) where {T<:AbstractString}
+function create_time_in_canada_csv(
+    df::T; dir = outdir()
+) where {T<:DataFrames.AbstractDataFrame}
+    check_outdir(dir)
+
+    return CSV.write(joinpath(dir, "time-in-canada.csv"), df)
+end
+
+"""
+    create_time_in_canada_df(url::T) where {T<:AbstractString}
+"""
+function create_time_in_canada_df(url::T) where {T<:AbstractString}
     cal = get_cal(url)
 
     body = String(cal.body)
 
     events = split_events(body)
 
-    df = create_df(events)
-
-    check_outdir()
-
-    return CSV.write(outdir("time-in-canada.csv"), df)
+    return create_df(events)
 end
 
 """
@@ -30,9 +44,9 @@ end
 
 Create the output directory if it doesn't exist.
 """
-function check_outdir()
-    if !isdir(outdir())
-        mkpath(outdir())
+function check_outdir(outdir::T) where {T<:AbstractString}
+    if !isdir(outdir)
+        mkpath(outdir)
     end
 end
 
