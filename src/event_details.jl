@@ -16,18 +16,21 @@ The output DataFrame has the following columns:
   - `notes`::String
   - `cumulative_duration`::Int
 """
-function create_df(events::Vector{T}) where {T<:AbstractDict}
+function create_df(
+    events::Vector{T}, day_type = "post_pr"
+) where {T<:AbstractDict}
     df = DataFrames.DataFrame(;
         start_datetime = Dates.DateTime[],
         end_datetime = Dates.DateTime[],
         entry_port = String[],
         exit_port = String[],
-        duration_days = Int[],
+        duration_days = Float64[],
+        pr_status = String[],
         notes = String[],
     )
 
     for event in events
-        add_event_to_df!(df, event)
+        add_event_to_df!(df, event, day_type)
     end
 
     df[!, :cumulative_duration] = cumsum(df[!, :duration_days])
@@ -44,7 +47,7 @@ Add an event to a DataFrame.
 It should contain information on the start and end datetime of the event, and entry and exit ports.
 """
 function add_event_to_df!(
-    df::T1, event::T2
+    df::T1, event::T2, day_type = "post_pr"
 ) where {T1<:DataFrames.AbstractDataFrame,T2<:AbstractDict}
     entry_port, exit_port = ports(event)
     start_dt = start_datetime(event)
@@ -52,7 +55,10 @@ function add_event_to_df!(
     duration_days =
         Dates.days(
             Dates.Date(end_dt) - Dates.Date(start_dt)
-        ) + 1
+        ) + 1.0
+    if day_type == "pre_pr"
+        duration_days *= 0.5
+    end
     notes = event_notes(event)
 
     details = (;
@@ -61,6 +67,7 @@ function add_event_to_df!(
         entry_port,
         exit_port,
         duration_days,
+        pr_status = day_type,
         notes,
     )
     push!(df, details)
@@ -150,7 +157,9 @@ Get the datetime of an event, returning an error if the timezone is not an accep
 """
 function get_datetime(
     event::T1, type::T2;
-    acceptable_timezones = ["America/New_York", "America/Toronto"],
+    acceptable_timezones = [
+        "America/New_York", "America/Toronto", "America/Vancouver"
+    ],
 ) where {T1<:AbstractDict,T2<:AbstractString}
     key_string = "DT" * uppercase(type)
     for k in keys(event)

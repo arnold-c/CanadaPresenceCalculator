@@ -9,7 +9,9 @@ DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 DrWatson = "634d3b9d-ee7a-5ddf-bec9-22491ea816e1"
 HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 Try = "bf1d0ff0-c4a9-496b-85f0-2b0d71c4f32a"
 
 [compat]
+Printf = "1.11.0"
 julia = "1.6.7"
