@@ -10,4 +10,7 @@ export create_time_in_canada_df,
 outdir(args...) = projectdir("out", args...)
 export outdir
 
+include("plot.jl")
+export tracker_plot
+
 end
