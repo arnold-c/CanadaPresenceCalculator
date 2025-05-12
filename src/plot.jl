@@ -65,36 +65,37 @@ function tracker_plot(
         progress_color = :blue,
         progress_alpha = 0.5
     )
-    xticks = calculate_xticks(df.date)
+    yticks = calculate_xticks(df.date)
 
     fig = Figure()
     ax = Axis(
         fig[1, 1];
-        xlabel = "Date",
-        ylabel = "Days in Canada",
-        xticks = xticks
+        xlabel = "Days in Canada",
+        ylabel = "Date",
+        yticks = yticks
     )
 
-    xaxes = collect(eachindex(df.date))
+    yaxes = collect(eachindex(df.date))
 
     band!(
         ax,
-        xaxes,
+        yaxes,
         0,
         cumsum(df.presence);
-        color = (progress_color, progress_alpha)
+        color = (progress_color, progress_alpha),
+        direction = :y
     )
 
 
     lines!(
         ax,
-        xaxes,
-        (1:nrow(df)) .* min_prop;
+        (1:nrow(df)) .* min_prop,
+        yaxes;
         color = (min_color, min_alpha)
     )
 
     if target_hline
-        hlines!(
+        vlines!(
             ax,
             min_required_time,
         )
