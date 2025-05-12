@@ -63,8 +63,8 @@ function check_time_requirement(
     println(total_filtered_df)
     pr_days_in_canada = sum(filtered_pr_df.presence)
     temp_days_in_canada = sum(filtered_temp_df.presence)
-    temp_days_count_in_canada = if temp_days_in_canada <= max_temp_contribution
-        temp_days_in_canada
+    temp_days_count_in_canada = if temp_days_in_canada / 2 <= max_temp_contribution
+        temp_days_in_canada / 2
     else
         max_temp_contribution
     end
