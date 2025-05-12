@@ -2,6 +2,13 @@ using Dates: Dates
 using DataFrames: DataFrames
 using Try
 
+default_acceptable_timezones = [
+    "America/New_York",
+    "America/Toronto",
+    "America/Vancouver",
+    "America/Edmonton",
+]
+
 """
     create_df(events)
 
@@ -17,8 +24,10 @@ The output DataFrame has the following columns:
   - `cumulative_duration`::Int
 """
 function create_df(
-    events::Vector{T}, day_type = "post_pr"
-) where {T<:AbstractDict}
+        events::Vector{T},
+        day_type = "post_pr";
+        acceptable_timezones = default_acceptable_timezones,
+    ) where {T <: AbstractDict}
     df = DataFrames.DataFrame(;
         start_datetime = Dates.DateTime[],
         end_datetime = Dates.DateTime[],
@@ -30,7 +39,12 @@ function create_df(
     )
 
     for event in events
-        add_event_to_df!(df, event, day_type)
+        add_event_to_df!(
+            df,
+            event,
+            day_type;
+            acceptable_timezones = acceptable_timezones
+        )
     end
 
     df[!, :cumulative_duration] = cumsum(df[!, :duration_days])
@@ -47,15 +61,25 @@ Add an event to a DataFrame.
 It should contain information on the start and end datetime of the event, and entry and exit ports.
 """
 function add_event_to_df!(
-    df::T1, event::T2, day_type = "post_pr"
-) where {T1<:DataFrames.AbstractDataFrame,T2<:AbstractDict}
+        df::T1,
+        event::T2,
+        day_type = "post_pr";
+        acceptable_timezones = default_acceptable_timezones
+    ) where {T1 <: DataFrames.AbstractDataFrame, T2 <: AbstractDict}
     entry_port, exit_port = ports(event)
-    start_dt = start_datetime(event)
-    end_dt = end_datetime(event)
+    start_dt = start_datetime(
+        event;
+        acceptable_timezones = acceptable_timezones
+    )
+    end_dt = end_datetime(
+        event;
+        acceptable_timezones = acceptable_timezones
+
+    )
     duration_days =
         Dates.days(
-            Dates.Date(end_dt) - Dates.Date(start_dt)
-        ) + 1.0
+        Dates.Date(end_dt) - Dates.Date(start_dt)
+    ) + 1.0
     if day_type == "pre_pr"
         duration_days *= 0.5
     end
@@ -98,13 +122,13 @@ function _split_events(body)
     n_events = length(event_starts)
     n_events == 0 &&
         return Try.Err(
-            "no events found in body: " * first(body, 500)
-        )
+        "no events found in body: " * first(body, 500)
+    )
 
     event_ends =
         getindex.(findall("END:VEVENT", body), length("END:VEVENT")) .+ 1
 
-    events = Vector{Dict{String,Any}}(undef, n_events)
+    events = Vector{Dict{String, Any}}(undef, n_events)
     for i in 1:n_events
         event = @view(body[event_starts[i]:(event_ends[i] - 1)])
         events[i] = cal_to_dict(event)
@@ -118,7 +142,7 @@ end
 Convert an iCalendar event SubString to a dictionary.
 """
 function cal_to_dict(event)
-    d = Dict{String,Any}()
+    d = Dict{String, Any}()
     for line in split(event, "\r\n")
         k, v = split(line, ":")
         if k in ["BEGIN", "END", "STATUS", "SEQUENCE"]
@@ -134,8 +158,15 @@ end
 
 Get the start datetime of an event.
 """
-function start_datetime(event::T) where {T<:AbstractDict}
-    return get_datetime(event, "start")
+function start_datetime(
+        event::T;
+        acceptable_timezones = default_acceptable_timezones,
+    ) where {T <: AbstractDict}
+    return get_datetime(
+        event,
+        "start";
+        acceptable_timezones = acceptable_timezones
+    )
 end
 
 """
@@ -143,8 +174,15 @@ end
 
 Get the end datetime of an event.
 """
-function end_datetime(event::T) where {T<:AbstractDict}
-    return get_datetime(event, "end")
+function end_datetime(
+        event::T;
+        acceptable_timezones = default_acceptable_timezones,
+    ) where {T <: AbstractDict}
+    return get_datetime(
+        event,
+        "end";
+        acceptable_timezones = acceptable_timezones
+    )
 end
 
 """
@@ -156,28 +194,27 @@ end
 Get the datetime of an event, returning an error if the timezone is not an acceptable timezone (defaults to East Coast USA).
 """
 function get_datetime(
-    event::T1, type::T2;
-    acceptable_timezones = [
-        "America/New_York", "America/Toronto", "America/Vancouver"
-    ],
-) where {T1<:AbstractDict,T2<:AbstractString}
+        event::T1,
+        type::T2;
+        acceptable_timezones = default_acceptable_timezones,
+    ) where {T1 <: AbstractDict, T2 <: AbstractString}
     key_string = "DT" * uppercase(type)
     for k in keys(event)
         if contains(k, "$key_string;VALUE=DATE")
             error(
                 "Event $type date is not a datetime\nCheck event: " *
-                string(event["SUMMARY"]) * "; " * k * ": " * string(event[k]),
+                    string(event["SUMMARY"]) * "; " * k * ": " * string(event[k]),
             )
         end
         if contains(k, "$key_string;TZID")
             if k ∉ map(
-                x -> "$key_string;TZID=" * x,
-                acceptable_timezones,
-            )
+                    x -> "$key_string;TZID=" * x,
+                    acceptable_timezones,
+                )
                 error(
                     "Event $type date does not use an acceptable timezone:\n($println(acceptable_timezones))\nCheck event: " *
-                    string(event["SUMMARY"]) * "; " * k * ": " *
-                    string(event[k]),
+                        string(event["SUMMARY"]) * "; " * k * ": " *
+                        string(event[k]),
                 )
             end
             return Dates.DateTime(event[k], Dates.dateformat"yyyymmddTHHMMSS")
@@ -192,7 +229,7 @@ end
 Get the entry and exit ports of an event.
 If only one port is specified in the calendar title, it is used as both the entry and exit port.
 """
-function ports(event::T) where {T<:AbstractDict}
+function ports(event::T) where {T <: AbstractDict}
     all_ports = split(event["SUMMARY"], "\\;")
     if length(all_ports) == 1
         return repeat(all_ports, 2)
@@ -206,7 +243,7 @@ end
 Get the notes of an event.
 If no notes are present, an empty string is returned.
 """
-function event_notes(event::T) where {T<:AbstractDict}
+function event_notes(event::T) where {T <: AbstractDict}
     if haskey(event, "DESCRIPTION")
         return event["DESCRIPTION"]
     end

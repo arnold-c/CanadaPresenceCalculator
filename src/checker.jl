@@ -17,16 +17,16 @@ using Printf: @sprintf
     	planning_mode = false,
     ) where {T<:DataFrames.AbstractDataFrame}
 
-Check if the time in Canada requirements are met for citizenship. Requires a DF for visits as a Permanent Resident, and one for temporary residence e.g., as visitor, TFW etc. Each day as of temporary residence counts for 0.5 days, up to a total of 365 days contributing to citizenship requirements i.e., 730 days spent in Canada as a temporary visitor, requiring a minimum of 730 days as a permanent resident.
+Check if the time in Canada requirements are met for citizenship. Requires a DataFrame for visits as a Permanent Resident, and one for temporary residence e.g., as visitor, TFW etc. Each day as of temporary residence counts for 0.5 days, up to a total of 365 days contributing to citizenship requirements i.e., 730 days spent in Canada as a temporary visitor, requiring a minimum of 730 days as a permanent resident.
 """
 function check_time_requirement(
-    pr_df::T,
-    temp_df::T,
-    application_date::D;
-    min_required_time = 1095,
-    requirement_time_period = 5 * 365,
-    max_temp_contribution = 365,
-) where {T<:DataFrames.AbstractDataFrame,D<:Dates.TimeType}
+        pr_df::T,
+        temp_df::T,
+        application_date::D;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+    ) where {T <: DataFrames.AbstractDataFrame, D <: Dates.TimeType}
     pr_date = get_pr_date(pr_df)
 
     check_citizenship_application_date(
@@ -42,22 +42,22 @@ function check_time_requirement(
     filtered_pr_df =
         create_presence_df(pr_df) |>
         (
-            df -> filter_presence_df(
-                df,
-                application_date;
-                requirement_time_period = requirement_time_period,
-            )
+        df -> filter_presence_df(
+            df,
+            application_date;
+            requirement_time_period = requirement_time_period,
         )
+    )
 
     filtered_temp_df =
         create_presence_df(temp_df) |>
         (
-            df -> filter_presence_df(
-                df,
-                application_date - Dates.Day(requirement_time_period - 1),
-                pr_date - Dates.Day(1),
-            )
+        df -> filter_presence_df(
+            df,
+            application_date - Dates.Day(requirement_time_period - 1),
+            pr_date - Dates.Day(1),
         )
+    )
 
     total_filtered_df = vcat(filtered_temp_df, filtered_pr_df)
     println(total_filtered_df)
@@ -100,11 +100,11 @@ function get_pr_date(pr_df)
 end
 
 function check_citizenship_application_date(
-    application_date,
-    pr_date,
-    min_required_time = 1095,
-    max_temp_contribution = 365,
-)
+        application_date,
+        pr_date,
+        min_required_time = 1095,
+        max_temp_contribution = 365,
+    )
     min_pr_contribution = min_required_time - max_temp_contribution
     earliest_application_date = pr_date + Dates.Day(min_pr_contribution)
     if application_date >= earliest_application_date
@@ -116,23 +116,23 @@ function check_citizenship_application_date(
 end
 
 function check_time_requirement(
-    df::T;
-    min_required_time = 730,
-    requirement_time_period = 5 * 365,
-    planning_mode = false,
-) where {T<:DataFrames.AbstractDataFrame}
+        df::T;
+        min_required_time = 730,
+        requirement_time_period = 5 * 365,
+        planning_mode = false,
+    ) where {T <: DataFrames.AbstractDataFrame}
     min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
         requirement_time_period
 
     filtered_df =
         create_presence_df(df) |>
         (
-            df -> filter_presence_df(
-                df;
-                requirement_time_period = requirement_time_period,
-                planning_mode = planning_mode,
-            )
+        df -> filter_presence_df(
+            df;
+            requirement_time_period = requirement_time_period,
+            planning_mode = planning_mode,
         )
+    )
 
     println(filtered_df)
     days_in_canada = sum(filtered_df.presence)
@@ -157,10 +157,10 @@ function check_time_requirement(
 end
 
 function filter_presence_df(
-    df::T;
-    requirement_time_period = 5 * 365,
-    planning_mode = false,
-) where {T<:DataFrames.AbstractDataFrame}
+        df::T;
+        requirement_time_period = 5 * 365,
+        planning_mode = false,
+    ) where {T <: DataFrames.AbstractDataFrame}
     if planning_mode
         end_date = df.date[end]
     else
@@ -176,10 +176,10 @@ function filter_presence_df(
 end
 
 function filter_presence_df(
-    df::T,
-    end_date;
-    requirement_time_period = 5 * 365,
-) where {T<:DataFrames.AbstractDataFrame}
+        df::T,
+        end_date;
+        requirement_time_period = 5 * 365,
+    ) where {T <: DataFrames.AbstractDataFrame}
     start_date = calculate_start_date(
         df.date[1],
         end_date;
@@ -194,10 +194,10 @@ function filter_presence_df(
 end
 
 function filter_presence_df(
-    df::T,
-    start_date,
-    end_date,
-) where {T<:DataFrames.AbstractDataFrame}
+        df::T,
+        start_date,
+        end_date,
+    ) where {T <: DataFrames.AbstractDataFrame}
     pr_status = get_pr_status(df)
 
     DataFrames.subset!(
@@ -216,15 +216,15 @@ function filter_presence_df(
     return df
 end
 
-function create_presence_df(df::T) where {T<:DataFrames.AbstractDataFrame}
+function create_presence_df(df::T) where {T <: DataFrames.AbstractDataFrame}
     dates = Vector{Vector{Dates.Date}}(undef, size(df, 1))
     pr_status = get_pr_status(df)
 
     for (i, row) in pairs(DataFrames.eachrow(df))
         dates[i] =
             Dates.Date(row.start_datetime):Dates.Day(1):Dates.Date(
-                row.end_datetime
-            )
+            row.end_datetime
+        )
     end
 
     presence_df = DataFrames.DataFrame(;
@@ -244,15 +244,15 @@ function calculate_end_date(last_exit_date)
 end
 
 function calculate_start_date(
-    entry_date, end_date; requirement_time_period = 5 * 365
-)
+        entry_date, end_date; requirement_time_period = 5 * 365
+    )
     if end_date - Dates.Day(requirement_time_period) > entry_date
         return end_date - Dates.Day(requirement_time_period) + Dates.Day(1)
     end
     return entry_date
 end
 
-function get_pr_status(df::T) where {T<:DataFrames.AbstractDataFrame}
+function get_pr_status(df::T) where {T <: DataFrames.AbstractDataFrame}
     @assert length(unique(df.pr_status)) == 1
     return df.pr_status[1]
 end
@@ -265,8 +265,8 @@ end
 Run the PR checker and write the results to a CSV file.
 """
 function create_time_in_canada_csv(
-    df::T; dir = outdir()
-) where {T<:DataFrames.AbstractDataFrame}
+        df::T; dir = outdir()
+    ) where {T <: DataFrames.AbstractDataFrame}
     check_outdir(dir)
 
     return CSV.write(joinpath(dir, "time-in-canada.csv"), df)
@@ -276,8 +276,11 @@ end
     create_time_in_canada_df(url::T) where {T<:AbstractString}
 """
 function create_time_in_canada_df(
-    url::T, day_type = "post_pr"
-) where {T<:AbstractString}
+        url::T,
+        day_type = "post_pr";
+        acceptable_timezones = default_acceptable_timezones,
+
+    ) where {T <: AbstractString}
     @assert in(day_type, ["post_pr", "pre_pr"])
     cal = get_cal(url)
 
@@ -285,7 +288,11 @@ function create_time_in_canada_df(
 
     events = split_events(body)
 
-    return create_df(events, day_type)
+    return create_df(
+        events,
+        day_type;
+        acceptable_timezones = acceptable_timezones,
+    )
 end
 
 """
@@ -293,8 +300,8 @@ end
 
 Create the output directory if it doesn't exist.
 """
-function check_outdir(outdir::T) where {T<:AbstractString}
-    if !isdir(outdir)
+function check_outdir(outdir::T) where {T <: AbstractString}
+    return if !isdir(outdir)
         mkpath(outdir)
     end
 end
@@ -305,7 +312,7 @@ end
 Get the content of the URL.
 Uses `Try.jl` and calls the internal function `_get_cal()` to handle errors.
 """
-function get_cal(url::T) where {T<:AbstractString}
+function get_cal(url::T) where {T <: AbstractString}
     cal_result = _get_cal(url)
 
     if Try.iserr(cal_result)
@@ -315,7 +322,7 @@ function get_cal(url::T) where {T<:AbstractString}
     return Try.unwrap(cal_result)
 end
 
-function _get_cal(url::T) where {T<:AbstractString}
+function _get_cal(url::T) where {T <: AbstractString}
     if !startswith(url, "https://")
         return Try.Err(DomainError(url, "Insecure protocol!"))
     end

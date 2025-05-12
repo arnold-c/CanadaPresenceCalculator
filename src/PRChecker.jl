@@ -1,6 +1,7 @@
 module PRChecker
 
 include("event_details.jl")
+export default_acceptable_timezones
 
 include("checker.jl")
 export create_time_in_canada_df,
