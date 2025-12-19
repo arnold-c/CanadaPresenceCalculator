@@ -22,11 +22,19 @@ The output DataFrame has the following columns:
   - `duration_days`::Int
   - `notes`::String
   - `cumulative_duration`::Int
+
+# Arguments
+- `events::Vector{AbstractDict}`: Vector of event dictionaries from calendar
+- `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
+- `acceptable_timezones`: Vector of acceptable timezone strings
+- `filter_to_present::Bool`: If `true`, only include events where end_datetime <= today's date.
+  If `false`, include all events (default: `false`)
 """
 function create_df(
         events::Vector{T},
         day_type = "post_pr";
         acceptable_timezones = default_acceptable_timezones,
+        filter_to_present::Bool = false,
     ) where {T <: AbstractDict}
     df = DataFrames.DataFrame(;
         start_datetime = Dates.DateTime[],
@@ -38,12 +46,22 @@ function create_df(
         notes = String[],
     )
 
+    # First, add all events to the DataFrame
     for event in events
         add_event_to_df!(
             df,
             event,
             day_type;
-            acceptable_timezones = acceptable_timezones
+            acceptable_timezones = acceptable_timezones,
+        )
+    end
+
+    # If filter_to_present is true, filter to only include events up to the current/most recent visit end date
+    if filter_to_present
+        cutoff_date = find_current_or_most_recent_end_date(df)
+        DataFrames.subset!(
+            df,
+            :end_datetime => end_dt -> Dates.Date.(end_dt) .<= cutoff_date,
         )
     end
 
@@ -59,12 +77,18 @@ end
 
 Add an event to a DataFrame.
 It should contain information on the start and end datetime of the event, and entry and exit ports.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame to add the event to
+- `event::AbstractDict`: Event dictionary from calendar
+- `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
+- `acceptable_timezones`: Vector of acceptable timezone strings
 """
 function add_event_to_df!(
         df::T1,
         event::T2,
         day_type = "post_pr";
-        acceptable_timezones = default_acceptable_timezones
+        acceptable_timezones = default_acceptable_timezones,
     ) where {T1 <: DataFrames.AbstractDataFrame, T2 <: AbstractDict}
     entry_port, exit_port = ports(event)
     start_dt = start_datetime(
@@ -76,6 +100,7 @@ function add_event_to_df!(
         acceptable_timezones = acceptable_timezones
 
     )
+
     duration_days =
         Dates.days(
         Dates.Date(end_dt) - Dates.Date(start_dt)

@@ -128,14 +128,12 @@ function check_time_requirement(
     min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
         requirement_time_period
 
-    filtered_df =
-        create_presence_df(df) |>
-        (
-        df -> filter_presence_df(
-            df;
-            requirement_time_period = requirement_time_period,
-            planning_mode = planning_mode,
-        )
+    presence_df = create_presence_df(df)
+    filtered_df = filter_presence_df(
+        presence_df,
+        df;
+        requirement_time_period = requirement_time_period,
+        planning_mode = planning_mode,
     )
 
     if print_df
@@ -163,19 +161,22 @@ function check_time_requirement(
 end
 
 function filter_presence_df(
-        df::T;
+        presence_df::T,
+        original_df::T;
         requirement_time_period = 5 * 365,
         planning_mode = false,
     ) where {T <: DataFrames.AbstractDataFrame}
     if planning_mode
-        end_date = df.date[end]
+        # Use the last date in the presence DataFrame (end of last visit)
+        end_date = presence_df.date[end]
     else
-        end_date = Dates.today()
+        # Find the visit that contains today's date, or use the most recent end date
+        end_date = find_current_or_most_recent_end_date(original_df)
     end
     @show end_date
 
     return filter_presence_df(
-        df,
+        presence_df,
         end_date;
         requirement_time_period = requirement_time_period,
     )
@@ -264,6 +265,42 @@ function get_pr_status(df::T) where {T <: DataFrames.AbstractDataFrame}
 end
 
 """
+    find_current_or_most_recent_end_date(df::T) where {T<:DataFrames.AbstractDataFrame}
+
+Find the end_datetime of the visit that contains today's date.
+If today is not within any visit, return the most recent end_datetime.
+"""
+function find_current_or_most_recent_end_date(
+        df::T,
+    ) where {T <: DataFrames.AbstractDataFrame}
+    today = Dates.today()
+
+    # Check if today falls within any visit
+    for row in DataFrames.eachrow(df)
+        start_date = Dates.Date(row.start_datetime)
+        end_date = Dates.Date(row.end_datetime)
+
+        if start_date <= today <= end_date
+            return end_date
+        end
+    end
+
+    # If today is not within any visit, return the most recent end_datetime
+    # that is <= today, or the last end_datetime if all are in the future
+    past_visits = filter(
+        row -> Dates.Date(row.end_datetime) <= today,
+        df,
+    )
+
+    if nrow(past_visits) > 0
+        return Dates.Date(past_visits.end_datetime[end])
+    else
+        # All visits are in the future, return the earliest end_datetime
+        return Dates.Date(df.end_datetime[1])
+    end
+end
+
+"""
     create_time_in_canada_csv(
         df::T; outdir = outdir()
     ) where {T<:DataFrames.AbstractDataFrame}
@@ -280,12 +317,21 @@ end
 
 """
     create_time_in_canada_df(url::T) where {T<:AbstractString}
+
+Create a DataFrame from a calendar URL containing travel events.
+
+# Arguments
+- `url::AbstractString`: URL to the iCalendar file
+- `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
+- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
+- `filter_to_present::Bool`: If `true`, only include events up to the end_datetime of today's date. 
+  If `false`, include all events in the calendar (default: `false`)
 """
 function create_time_in_canada_df(
         url::T,
         day_type = "post_pr";
         acceptable_timezones = default_acceptable_timezones,
-
+        filter_to_present::Bool = false,
     ) where {T <: AbstractString}
     @assert in(day_type, ["post_pr", "pre_pr"])
     cal = get_cal(url)
@@ -298,6 +344,7 @@ function create_time_in_canada_df(
         events,
         day_type;
         acceptable_timezones = acceptable_timezones,
+        filter_to_present = filter_to_present,
     )
 end
 
