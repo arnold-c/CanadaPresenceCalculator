@@ -26,6 +26,7 @@ function check_time_requirement(
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
+        print_df = true
     ) where {T <: DataFrames.AbstractDataFrame, D <: Dates.TimeType}
     pr_date = get_pr_date(pr_df)
 
@@ -60,7 +61,9 @@ function check_time_requirement(
     )
 
     total_filtered_df = vcat(filtered_temp_df, filtered_pr_df)
-    println(total_filtered_df)
+    if print_df
+        println(total_filtered_df)
+    end
     pr_days_in_canada = sum(filtered_pr_df.presence)
     temp_days_in_canada = sum(filtered_temp_df.presence)
     temp_days_count_in_canada = if temp_days_in_canada / 2 <= max_temp_contribution
@@ -78,7 +81,7 @@ function check_time_requirement(
 
     icon = meet_criteria ? "✅" : "❌"
 
-    println("=================================\n")
+    println("$('='^65)\n")
     println("$icon Meet criteria: $meet_criteria $icon")
     println("Been in Canada:")
     println(
@@ -120,6 +123,7 @@ function check_time_requirement(
         min_required_time = 730,
         requirement_time_period = 5 * 365,
         planning_mode = false,
+        print_df = true,
     ) where {T <: DataFrames.AbstractDataFrame}
     min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
         requirement_time_period
@@ -134,7 +138,9 @@ function check_time_requirement(
         )
     )
 
-    println(filtered_df)
+    if print_df
+        println(filtered_df)
+    end
     days_in_canada = sum(filtered_df.presence)
     total_days = nrow(filtered_df)
     days_in_canada_pct = @sprintf "%.1f" 100 * days_in_canada / total_days
