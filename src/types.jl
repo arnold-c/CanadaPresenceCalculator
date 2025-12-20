@@ -15,4 +15,10 @@ struct Event
     notes::String
 end
 
-export Event, PRStatus, PrePR, PostPR
+struct DailyPresence
+    date::Date
+    presence::Bool
+    pr_status::PRStatus
+end
+
+export Event, PRStatus, PrePR, PostPR, DailyPresence
