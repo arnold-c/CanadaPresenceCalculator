@@ -34,15 +34,14 @@ function tracker_plot(
         planning_mode = true,
         target_hline = false,
     )
-    filtered_df =
-        create_presence_df(df) |>
-        (
-        df -> filter_presence_df(
-            df;
-            requirement_time_period = requirement_time_period,
-            planning_mode = planning_mode,
-        )
+    presence_df = create_presence_df(df)
+    filtered_df = filter_presence_df(
+        presence_df,
+        df;
+        requirement_time_period = requirement_time_period,
+        planning_mode = planning_mode,
     )
+
     min_prop = min_required_time / requirement_time_period
 
     fig = tracker_plot(

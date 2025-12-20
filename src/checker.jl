@@ -9,6 +9,288 @@ using DataFrames: DataFrames, IteratorSize, nrow
 using Printf: @sprintf
 
 """
+    forecast_eligible_date(
+        pr_df::T,
+        temp_df::T;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        print_results = true,
+    ) where {T<:DataFrames.AbstractDataFrame}
+
+Forecast the first eligible date for citizenship application based on current calendar events.
+If the conditions cannot be met within the existing calendar entries, forecasts the eligible
+date assuming continuous presence in Canada from the last entry onwards.
+
+# Arguments
+- `pr_df::AbstractDataFrame`: DataFrame containing permanent resident visit records
+- `temp_df::AbstractDataFrame`: DataFrame containing temporary resident visit records
+- `min_required_time::Int`: Minimum days required for citizenship (default: 1095)
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `max_temp_contribution::Int`: Maximum days from temporary residence that count (default: 365)
+- `print_results::Bool`: Whether to print formatted results (default: true)
+
+# Returns
+A named tuple with:
+- `eligible_date::Date`: The forecasted eligible date for citizenship application
+- `days_needed::Int`: Additional days needed if continuing from last entry (0 if already eligible)
+- `can_meet_with_current_events::Bool`: Whether eligibility can be met with existing calendar events
+
+# Example
+```julia
+result = forecast_eligible_date(pr_df, temp_df)
+println("Eligible date: ", result.eligible_date)
+```
+"""
+function forecast_eligible_date(
+        pr_df::T,
+        temp_df::T;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        print_results = true,
+    ) where {T <: DataFrames.AbstractDataFrame}
+    pr_date = get_pr_date(pr_df)
+
+    # Calculate the earliest possible application date based on PR date
+    min_pr_contribution = min_required_time - max_temp_contribution
+    earliest_possible_date = pr_date + Dates.Day(min_pr_contribution)
+
+    # Get the last event end date from the calendar
+    last_pr_end = Dates.Date(pr_df.end_datetime[end])
+    last_temp_end = if nrow(temp_df) > 0
+        Dates.Date(temp_df.end_datetime[end])
+    else
+        Dates.Date(0)
+    end
+    last_event_end = max(last_pr_end, last_temp_end)
+
+    # Try to find an eligible date within the existing calendar events
+    # Start from the earliest possible date and check each day
+    search_start = max(earliest_possible_date, Dates.today())
+    search_end = last_event_end
+
+    for candidate_date in search_start:Dates.Day(1):search_end
+        if is_eligible_on_date(
+                pr_df,
+                temp_df,
+                candidate_date;
+                min_required_time = min_required_time,
+                requirement_time_period = requirement_time_period,
+                max_temp_contribution = max_temp_contribution,
+            )
+            result = (
+                eligible_date = candidate_date,
+                days_needed = 0,
+                can_meet_with_current_events = true,
+            )
+
+            if print_results
+                print_forecast_results(result, min_required_time, requirement_time_period)
+            end
+
+            return result
+        end
+    end
+
+    # If we can't meet the requirements with existing events,
+    # calculate when we would be eligible assuming continuous presence from last entry
+    if print_results
+        println("⚠️  Cannot meet citizenship requirements with current calendar entries.")
+        println("Forecasting eligibility assuming continuous presence in Canada from last entry...")
+    end
+
+    # Calculate days accumulated up to the last event
+    days_accumulated = calculate_days_at_date(
+        pr_df,
+        temp_df,
+        last_event_end;
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+    )
+
+    days_still_needed = min_required_time - days_accumulated
+
+    # The eligible date is the last event end + days still needed
+    forecasted_eligible_date = last_event_end + Dates.Day(days_still_needed)
+
+    # Make sure it's not before the earliest possible date
+    forecasted_eligible_date = max(forecasted_eligible_date, earliest_possible_date)
+
+    result = (
+        eligible_date = forecasted_eligible_date,
+        days_needed = days_still_needed,
+        can_meet_with_current_events = false,
+    )
+
+    if print_results
+        print_forecast_results(result, min_required_time, requirement_time_period)
+    end
+
+    return result
+end
+
+"""
+    print_forecast_results(result, min_required_time, requirement_time_period)
+
+Print formatted forecast results.
+"""
+function print_forecast_results(result, min_required_time, requirement_time_period)
+    min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
+        requirement_time_period
+
+    println("$('='^65)\n")
+
+    if result.can_meet_with_current_events
+        println("✅ Eligible for citizenship application!")
+        println("Forecasted eligible date: $(result.eligible_date)")
+        println("\nYou can apply for citizenship on or after this date.")
+    else
+        println("📅 Forecasted eligible date: $(result.eligible_date)")
+        println("\nAssuming continuous presence in Canada from the last calendar entry,")
+        println("you will need $(result.days_needed) more days to meet the requirement")
+        println("of $min_required_time days out of $requirement_time_period days ($min_required_time_pct%).")
+    end
+
+    println("\n$('='^65)")
+
+    return nothing
+end
+
+"""
+    is_eligible_on_date(
+        pr_df::T,
+        temp_df::T,
+        check_date::D;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+    ) where {T<:DataFrames.AbstractDataFrame, D<:Dates.TimeType}
+
+Check if citizenship requirements are met on a specific date.
+"""
+function is_eligible_on_date(
+        pr_df::T,
+        temp_df::T,
+        check_date::D;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+    ) where {T <: DataFrames.AbstractDataFrame, D <: Dates.TimeType}
+    pr_date = get_pr_date(pr_df)
+
+    # Check if the date is after the minimum PR contribution period
+    min_pr_contribution = min_required_time - max_temp_contribution
+    if check_date < pr_date + Dates.Day(min_pr_contribution)
+        return false
+    end
+
+    total_days = calculate_days_at_date(
+        pr_df,
+        temp_df,
+        check_date;
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+    )
+
+    return total_days >= min_required_time
+end
+
+"""
+    calculate_days_at_date(
+        pr_df::T,
+        temp_df::T,
+        check_date::D;
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        return_details = false,
+    ) where {T<:DataFrames.AbstractDataFrame, D<:Dates.TimeType}
+
+Calculate the total number of days accumulated towards citizenship requirements at a specific date.
+
+# Arguments
+- `pr_df::AbstractDataFrame`: DataFrame containing permanent resident visit records
+- `temp_df::AbstractDataFrame`: DataFrame containing temporary resident visit records
+- `check_date::Date`: The date to calculate days at
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `max_temp_contribution::Int`: Maximum days from temporary residence that count (default: 365)
+- `return_details::Bool`: If true, returns a named tuple with detailed breakdown (default: false)
+
+# Returns
+If `return_details=false`: Returns the total number of days (Float64)
+If `return_details=true`: Returns a named tuple with:
+- `total_days::Float64`: Total days accumulated
+- `pr_days::Int`: Days as permanent resident
+- `temp_days::Int`: Days as temporary resident
+- `temp_days_counted::Float64`: Days from temporary residence that count (max 365)
+- `filtered_pr_df::DataFrame`: Filtered PR presence DataFrame
+- `filtered_temp_df::DataFrame`: Filtered temp presence DataFrame (empty if no temp records)
+"""
+function calculate_days_at_date(
+        pr_df::T,
+        temp_df::T,
+        check_date::D;
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        return_details = false,
+    ) where {T <: DataFrames.AbstractDataFrame, D <: Dates.TimeType}
+    pr_date = get_pr_date(pr_df)
+
+    filtered_pr_df =
+        create_presence_df(pr_df) |>
+        (
+        df -> filter_presence_df(
+            df,
+            check_date;
+            requirement_time_period = requirement_time_period,
+        )
+    )
+
+    if nrow(temp_df) > 0
+        filtered_temp_df =
+            create_presence_df(temp_df) |>
+            (
+            df -> filter_presence_df(
+                df,
+                check_date - Dates.Day(requirement_time_period - 1),
+                pr_date - Dates.Day(1),
+            )
+        )
+        temp_days_in_canada = sum(filtered_temp_df.presence)
+    else
+        # Create empty DataFrame with correct schema
+        filtered_temp_df = DataFrames.DataFrame(;
+            date = Dates.Date[],
+            presence = Bool[],
+            pr_status = String[],
+        )
+        temp_days_in_canada = 0
+    end
+
+    pr_days_in_canada = sum(filtered_pr_df.presence)
+    temp_days_count_in_canada = if temp_days_in_canada / 2 <= max_temp_contribution
+        temp_days_in_canada / 2
+    else
+        max_temp_contribution
+    end
+
+    total_days = pr_days_in_canada + temp_days_count_in_canada
+
+    if return_details
+        return (
+            total_days = total_days,
+            pr_days = pr_days_in_canada,
+            temp_days = temp_days_in_canada,
+            temp_days_counted = temp_days_count_in_canada,
+            filtered_pr_df = filtered_pr_df,
+            filtered_temp_df = filtered_temp_df,
+        )
+    else
+        return total_days
+    end
+end
+
+"""
     check_time_requirement(
     	pr_df::T,
     	temp_df::T;
@@ -37,47 +319,37 @@ function check_time_requirement(
         max_temp_contribution,
     )
 
-    min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
-        requirement_time_period
-
-    filtered_pr_df =
-        create_presence_df(pr_df) |>
-        (
-        df -> filter_presence_df(
-            df,
-            application_date;
-            requirement_time_period = requirement_time_period,
-        )
+    # Use the helper function to calculate days with detailed breakdown
+    details = calculate_days_at_date(
+        pr_df,
+        temp_df,
+        application_date;
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+        return_details = true,
     )
 
-    filtered_temp_df =
-        create_presence_df(temp_df) |>
-        (
-        df -> filter_presence_df(
-            df,
-            application_date - Dates.Day(requirement_time_period - 1),
-            pr_date - Dates.Day(1),
-        )
-    )
-
-    total_filtered_df = vcat(filtered_temp_df, filtered_pr_df)
+    total_filtered_df = vcat(details.filtered_temp_df, details.filtered_pr_df)
     if print_df
         println(total_filtered_df)
     end
-    pr_days_in_canada = sum(filtered_pr_df.presence)
-    temp_days_in_canada = sum(filtered_temp_df.presence)
-    temp_days_count_in_canada = if temp_days_in_canada / 2 <= max_temp_contribution
-        temp_days_in_canada / 2
-    else
-        max_temp_contribution
-    end
-    total_days_in_canada = pr_days_in_canada + temp_days_count_in_canada
-    pr_total_days = nrow(filtered_pr_df)
-    pr_days_in_canada_pct = @sprintf "%.1f" 100 * pr_days_in_canada /
+
+    pr_total_days = nrow(details.filtered_pr_df)
+    pr_days_in_canada_pct = @sprintf "%.1f" 100 * details.pr_days /
         pr_total_days
 
-    meet_criteria =
-        total_days_in_canada >= min_required_time ? true : false
+    # Use the helper function to check eligibility
+    meet_criteria = is_eligible_on_date(
+        pr_df,
+        temp_df,
+        application_date;
+        min_required_time = min_required_time,
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+    )
+
+    min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
+        requirement_time_period
 
     icon = meet_criteria ? "✅" : "❌"
 
@@ -85,12 +357,12 @@ function check_time_requirement(
     println("$icon Meet criteria: $meet_criteria $icon")
     println("Been in Canada:")
     println(
-        "\t- as a temporary resident for $temp_days_in_canada days, which count for $temp_days_count_in_canada days"
+        "\t- as a temporary resident for $(details.temp_days) days, which count for $(details.temp_days_counted) days"
     )
     println(
-        "\t- as a PR for $pr_days_in_canada out of $pr_total_days days ($pr_days_in_canada_pct%)"
+        "\t- as a PR for $(details.pr_days) out of $pr_total_days days ($pr_days_in_canada_pct%)"
     )
-    println("\nThis totals $total_days_in_canada days in Canada")
+    println("\nThis totals $(details.total_days) days in Canada")
     println(
         "Needed at least $min_required_time days out of $requirement_time_period days ($min_required_time_pct%)"
     )
