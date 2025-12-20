@@ -1,6 +1,3 @@
-using GLMakie
-using Dates: Dates
-
 """
     theme_adjustments()
 
@@ -10,7 +7,7 @@ Create custom theme adjustments for Makie plots.
 A `Theme` object with custom font sizes and styling for axes and colorbars.
 """
 function theme_adjustments()
-    return Theme(;
+    return Makie.Theme(;
         fontsize = 16,
         Axis = (;
             xlabelsize = 20,
@@ -24,15 +21,15 @@ function theme_adjustments()
         ),
     )
 end
-custom_theme = merge(theme_adjustments(), theme_minimal())
+custom_theme = merge(theme_adjustments(), Makie.theme_minimal())
 
-set_theme!(
+Makie.set_theme!(
     custom_theme;
     fontsize = 16,
     linewidth = 4,
 )
 
-update_theme!(; size = (950, 550))
+Makie.update_theme!(; size = (950, 550))
 GLMakie.activate!(; float = true)
 
 """
@@ -137,8 +134,8 @@ function tracker_plot(
     )
     yticks = calculate_xticks(df.date)
 
-    fig = Figure()
-    ax = Axis(
+    fig = Makie.Figure()
+    ax = Makie.Axis(
         fig[1, 1];
         xlabel = "Days in Canada",
         ylabel = "Date",
@@ -147,7 +144,7 @@ function tracker_plot(
 
     yaxes = collect(eachindex(df.date))
 
-    band!(
+    Makie.band!(
         ax,
         yaxes,
         0,
@@ -157,15 +154,15 @@ function tracker_plot(
     )
 
 
-    lines!(
+    Makie.lines!(
         ax,
-        (1:nrow(df)) .* min_prop,
+        (1:DataFrames.nrow(df)) .* min_prop,
         yaxes;
         color = (min_color, min_alpha)
     )
 
     if target_hline
-        vlines!(
+        Makie.vlines!(
             ax,
             min_required_time,
         )
@@ -199,3 +196,5 @@ function calculate_xticks(plot_dates)
 
     return (month_year_indices, string.(unique_month_year))
 end
+
+export tracker_plot

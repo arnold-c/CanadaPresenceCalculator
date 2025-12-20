@@ -1,17 +1,23 @@
 module PRChecker
 
-include("event_details.jl")
-export default_acceptable_timezones
+# Import all dependencies
+using CSV: CSV
+using DataFrames: DataFrames
+using Dates: Dates
+using DrWatson: DrWatson
+using GLMakie: GLMakie
+using HTTP: HTTP
+using Makie: Makie
+using Printf: Printf
+using Try: Try
 
-include("checker.jl")
-export create_time_in_canada_df,
-    create_time_in_canada_csv, check_time_requirement, create_presence_df,
-    filter_presence_df, forecast_eligible_date
-
-outdir(args...) = projectdir("out", args...)
-export outdir
-
-include("plot.jl")
-export tracker_plot
+# Include all source files
+include("calendar_parsing.jl")
+include("event_processing.jl")
+include("presence_analysis.jl")
+include("eligibility_checking.jl")
+include("forecasting.jl")
+include("plotting.jl")
+include("utilities.jl")
 
 end
