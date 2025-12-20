@@ -2,9 +2,7 @@ module PRChecker
 
 # Import all dependencies
 using CSV: CSV
-using DataFrames: DataFrames
 using Dates: Dates
-using DrWatson: DrWatson
 using GLMakie: GLMakie
 using HTTP: HTTP
 using Makie: Makie
