@@ -140,6 +140,18 @@ end
 
 """
     _split_events(body)
+
+Internal function to parse iCalendar body text and extract individual events.
+
+Searches for "BEGIN:VEVENT" and "END:VEVENT" markers to identify event boundaries,
+then converts each event substring to a dictionary.
+
+# Arguments
+- `body::String`: The iCalendar file body text
+
+# Returns
+`Try.Result`: A `Try.Ok` containing a vector of event dictionaries if successful, 
+or a `Try.Err` if no events are found in the body
 """
 function _split_events(body)
     event_starts = getindex.(findall("BEGIN:VEVENT", body), 1)
@@ -165,6 +177,15 @@ end
     cal_to_dict(event)
 
 Convert an iCalendar event SubString to a dictionary.
+
+Parses iCalendar event text by splitting on line breaks and extracting key-value pairs.
+Filters out metadata fields (BEGIN, END, STATUS, SEQUENCE) that are not needed.
+
+# Arguments
+- `event::SubString`: iCalendar event text substring
+
+# Returns
+`Dict{String, Any}`: Dictionary mapping iCalendar field names to their values
 """
 function cal_to_dict(event)
     d = Dict{String, Any}()
@@ -179,9 +200,19 @@ function cal_to_dict(event)
 end
 
 """
-    start_datetime(event::T) where {T<:AbstractDict}
+    start_datetime(event::T; acceptable_timezones = default_acceptable_timezones) where {T<:AbstractDict}
 
-Get the start datetime of an event.
+Get the start datetime of an event from an iCalendar event dictionary.
+
+# Arguments
+- `event::AbstractDict`: Event dictionary from calendar
+- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
+
+# Returns
+`DateTime`: The start datetime of the event
+
+# Throws
+`ErrorException`: If the event uses a date instead of datetime, or if the timezone is not acceptable
 """
 function start_datetime(
         event::T;
@@ -195,9 +226,19 @@ function start_datetime(
 end
 
 """
-    end_datetime(event::T) where {T<:AbstractDict}
+    end_datetime(event::T; acceptable_timezones = default_acceptable_timezones) where {T<:AbstractDict}
 
-Get the end datetime of an event.
+Get the end datetime of an event from an iCalendar event dictionary.
+
+# Arguments
+- `event::AbstractDict`: Event dictionary from calendar
+- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
+
+# Returns
+`DateTime`: The end datetime of the event
+
+# Throws
+`ErrorException`: If the event uses a date instead of datetime, or if the timezone is not acceptable
 """
 function end_datetime(
         event::T;
@@ -213,10 +254,25 @@ end
 """
     get_datetime(
         event::T1, type::T2;
-        acceptable_timezones = ["America/New_York", "America/Toronto"]
-    ) where {T1<:AbstractDict,T2<:AbstractString}
+        acceptable_timezones = default_acceptable_timezones
+    ) where {T1<:AbstractDict, T2<:AbstractString}
 
-Get the datetime of an event, returning an error if the timezone is not an acceptable timezone (defaults to East Coast USA).
+Extract and validate the datetime from an iCalendar event dictionary.
+
+Searches for the appropriate datetime field (DTSTART or DTEND) in the event dictionary,
+validates that it uses a datetime (not just a date), and verifies the timezone is acceptable.
+
+# Arguments
+- `event::AbstractDict`: Event dictionary from calendar
+- `type::AbstractString`: Either "start" or "end" to specify which datetime to extract
+- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
+
+# Returns
+`DateTime`: The parsed datetime from the event, or `nothing` if no datetime field is found
+
+# Throws
+`ErrorException`: If the event uses a date instead of datetime (VALUE=DATE), or if the 
+timezone is not in the acceptable timezones list
 """
 function get_datetime(
         event::T1,

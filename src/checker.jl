@@ -1,6 +1,3 @@
-using DrWatson
-@quickactivate "PRChecker"
-
 using HTTP: HTTP
 using Dates: Dates, totaldays
 using CSV: CSV
@@ -133,7 +130,16 @@ end
 """
     print_forecast_results(result, min_required_time, requirement_time_period)
 
-Print formatted forecast results.
+Print formatted forecast results to the console.
+
+Displays the forecasted eligible date and additional information based on whether 
+eligibility can be met with current calendar events or requires continuous presence.
+
+# Arguments
+- `result::NamedTuple`: Result from `forecast_eligible_date` containing `eligible_date`, 
+  `days_needed`, and `can_meet_with_current_events`
+- `min_required_time::Int`: Minimum days required for citizenship
+- `requirement_time_period::Int`: Time period in days to consider
 """
 function print_forecast_results(result, min_required_time, requirement_time_period)
     min_required_time_pct = @sprintf "%.1f" 100 * min_required_time /
@@ -168,6 +174,20 @@ end
     ) where {T<:DataFrames.AbstractDataFrame, D<:Dates.TimeType}
 
 Check if citizenship requirements are met on a specific date.
+
+Verifies that the check date is after the minimum PR contribution period and that 
+the total accumulated days meet the minimum required time.
+
+# Arguments
+- `pr_df::AbstractDataFrame`: DataFrame containing permanent resident visit records
+- `temp_df::AbstractDataFrame`: DataFrame containing temporary resident visit records
+- `check_date::Date`: The date to check eligibility on
+- `min_required_time::Int`: Minimum days required for citizenship (default: 1095)
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `max_temp_contribution::Int`: Maximum days from temporary residence that count (default: 365)
+
+# Returns
+`Bool`: `true` if eligible on the specified date, `false` otherwise
 """
 function is_eligible_on_date(
         pr_df::T,
@@ -292,14 +312,38 @@ end
 
 """
     check_time_requirement(
-    	pr_df::T,
-    	temp_df::T;
-    	min_required_time = 1095,
-    	requirement_time_period = 5 * 365,
-    	planning_mode = false,
-    ) where {T<:DataFrames.AbstractDataFrame}
+        pr_df::T,
+        temp_df::T,
+        application_date::D;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        print_df = true
+    ) where {T<:DataFrames.AbstractDataFrame, D<:Dates.TimeType}
 
-Check if the time in Canada requirements are met for citizenship. Requires a DataFrame for visits as a Permanent Resident, and one for temporary residence e.g., as visitor, TFW etc. Each day as of temporary residence counts for 0.5 days, up to a total of 365 days contributing to citizenship requirements i.e., 730 days spent in Canada as a temporary visitor, requiring a minimum of 730 days as a permanent resident.
+Check if the time in Canada requirements are met for citizenship on a specific application date.
+
+Requires a DataFrame for visits as a Permanent Resident, and one for temporary residence 
+(e.g., as visitor, TFW, etc.). Each day as a temporary resident counts for 0.5 days, up to 
+a total of 365 days contributing to citizenship requirements (i.e., 730 days spent in Canada 
+as a temporary visitor, requiring a minimum of 730 days as a permanent resident).
+
+Prints detailed information about days accumulated as temporary and permanent resident, 
+and whether the citizenship criteria are met.
+
+# Arguments
+- `pr_df::AbstractDataFrame`: DataFrame containing permanent resident visit records
+- `temp_df::AbstractDataFrame`: DataFrame containing temporary resident visit records
+- `application_date::Date`: The intended citizenship application date
+- `min_required_time::Int`: Minimum days required for citizenship (default: 1095)
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `max_temp_contribution::Int`: Maximum days from temporary residence that count (default: 365)
+- `print_df::Bool`: Whether to print the filtered presence DataFrame (default: true)
+
+# Example
+```julia
+check_time_requirement(pr_df, temp_df, Date(2024, 12, 31))
+```
 """
 function check_time_requirement(
         pr_df::T,
@@ -370,10 +414,43 @@ function check_time_requirement(
     return nothing
 end
 
+"""
+    get_pr_date(pr_df)
+
+Extract the permanent resident date from a PR DataFrame.
+
+# Arguments
+- `pr_df::AbstractDataFrame`: DataFrame containing permanent resident visit records
+
+# Returns
+`Date`: The start date of the first entry in the PR DataFrame
+"""
 function get_pr_date(pr_df)
     return Dates.Date(pr_df.start_datetime[begin])
 end
 
+"""
+    check_citizenship_application_date(
+        application_date,
+        pr_date,
+        min_required_time = 1095,
+        max_temp_contribution = 365,
+    )
+
+Validate that the application date is not before the earliest eligible application date.
+
+The earliest eligible date is calculated as the PR date plus the minimum PR contribution 
+period (min_required_time - max_temp_contribution).
+
+# Arguments
+- `application_date::Date`: The intended citizenship application date
+- `pr_date::Date`: The date permanent residency was obtained
+- `min_required_time::Int`: Minimum days required for citizenship (default: 1095)
+- `max_temp_contribution::Int`: Maximum days from temporary residence that count (default: 365)
+
+# Throws
+`ErrorException`: If the application date is before the earliest eligible application date
+"""
 function check_citizenship_application_date(
         application_date,
         pr_date,
@@ -390,6 +467,34 @@ function check_citizenship_application_date(
     )
 end
 
+"""
+    check_time_requirement(
+        df::T;
+        min_required_time = 730,
+        requirement_time_period = 5 * 365,
+        planning_mode = false,
+        print_df = true,
+    ) where {T<:DataFrames.AbstractDataFrame}
+
+Check if the time in Canada requirements are met for a single residency status.
+
+This is a simplified version for checking requirements when only one DataFrame is available 
+(either PR or temporary residence, but not both). Prints detailed information about days 
+accumulated and whether the criteria are met.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame containing visit records
+- `min_required_time::Int`: Minimum days required (default: 730)
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `planning_mode::Bool`: If `true`, uses the last date in the DataFrame; if `false`, 
+  uses today's date or the most recent visit end date (default: false)
+- `print_df::Bool`: Whether to print the filtered presence DataFrame (default: true)
+
+# Example
+```julia
+check_time_requirement(pr_df; min_required_time = 730, planning_mode = false)
+```
+"""
 function check_time_requirement(
         df::T;
         min_required_time = 730,
@@ -432,6 +537,30 @@ function check_time_requirement(
     return nothing
 end
 
+"""
+    filter_presence_df(
+        presence_df::T,
+        original_df::T;
+        requirement_time_period = 5 * 365,
+        planning_mode = false,
+    ) where {T<:DataFrames.AbstractDataFrame}
+
+Filter a presence DataFrame to the relevant time period based on planning mode.
+
+Determines the end date based on planning mode (either the last date in the DataFrame 
+or the current/most recent visit end date), then filters the presence DataFrame to the 
+requirement time period.
+
+# Arguments
+- `presence_df::AbstractDataFrame`: DataFrame with daily presence records
+- `original_df::AbstractDataFrame`: Original DataFrame with visit records
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+- `planning_mode::Bool`: If `true`, uses the last date in the DataFrame; if `false`, 
+  uses today's date or the most recent visit end date (default: false)
+
+# Returns
+`DataFrame`: Filtered presence DataFrame covering the requirement time period
+"""
 function filter_presence_df(
         presence_df::T,
         original_df::T;
@@ -454,6 +583,26 @@ function filter_presence_df(
     )
 end
 
+"""
+    filter_presence_df(
+        df::T,
+        end_date;
+        requirement_time_period = 5 * 365,
+    ) where {T<:DataFrames.AbstractDataFrame}
+
+Filter a presence DataFrame to the requirement time period ending on a specific date.
+
+Calculates the start date based on the requirement time period and filters the DataFrame 
+to include only dates within the [start_date, end_date] range.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame with daily presence records
+- `end_date::Date`: The end date of the period to filter to
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+
+# Returns
+`DataFrame`: Filtered presence DataFrame covering the requirement time period
+"""
 function filter_presence_df(
         df::T,
         end_date;
@@ -472,6 +621,26 @@ function filter_presence_df(
     )
 end
 
+"""
+    filter_presence_df(
+        df::T,
+        start_date,
+        end_date,
+    ) where {T<:DataFrames.AbstractDataFrame}
+
+Filter a presence DataFrame to a specific date range and fill in missing dates.
+
+Filters the DataFrame to include only dates within [start_date, end_date], then adds 
+entries for any missing dates in the range with `presence = false`.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame with daily presence records
+- `start_date::Date`: The start date of the period
+- `end_date::Date`: The end date of the period
+
+# Returns
+`DataFrame`: Filtered and filled presence DataFrame with all dates in the range
+"""
 function filter_presence_df(
         df::T,
         start_date,
@@ -495,6 +664,24 @@ function filter_presence_df(
     return df
 end
 
+"""
+    create_presence_df(df::T) where {T<:DataFrames.AbstractDataFrame}
+
+Create a daily presence DataFrame from a visit records DataFrame.
+
+Expands each visit record (with start_datetime and end_datetime) into individual daily 
+entries, creating a DataFrame with one row per day present in Canada.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame containing visit records with `start_datetime`, 
+  `end_datetime`, and `pr_status` columns
+
+# Returns
+`DataFrame`: A DataFrame with columns:
+- `date::Date`: Each individual date during visits
+- `presence::Bool`: Always `true` (indicating presence in Canada)
+- `pr_status::String`: The PR status from the input DataFrame
+"""
 function create_presence_df(df::T) where {T <: DataFrames.AbstractDataFrame}
     dates = Vector{Vector{Dates.Date}}(undef, size(df, 1))
     pr_status = get_pr_status(df)
@@ -514,6 +701,17 @@ function create_presence_df(df::T) where {T <: DataFrames.AbstractDataFrame}
     return presence_df
 end
 
+"""
+    calculate_end_date(last_exit_date)
+
+Calculate the effective end date for analysis, using the earlier of today or the last exit date.
+
+# Arguments
+- `last_exit_date::Date`: The last exit date from Canada
+
+# Returns
+`Date`: Today's date if before the last exit date, otherwise the last exit date
+"""
 function calculate_end_date(last_exit_date)
     today = Dates.today()
     if today < last_exit_date
@@ -522,6 +720,23 @@ function calculate_end_date(last_exit_date)
     return last_exit_date
 end
 
+"""
+    calculate_start_date(
+        entry_date, end_date; requirement_time_period = 5 * 365
+    )
+
+Calculate the start date for the requirement time period.
+
+Returns the later of the entry date or (end_date - requirement_time_period + 1 day).
+
+# Arguments
+- `entry_date::Date`: The first entry date in the data
+- `end_date::Date`: The end date of the analysis period
+- `requirement_time_period::Int`: Time period in days to consider (default: 5*365)
+
+# Returns
+`Date`: The calculated start date for the requirement period
+"""
 function calculate_start_date(
         entry_date, end_date; requirement_time_period = 5 * 365
     )
@@ -531,6 +746,20 @@ function calculate_start_date(
     return entry_date
 end
 
+"""
+    get_pr_status(df::T) where {T<:DataFrames.AbstractDataFrame}
+
+Extract the PR status from a DataFrame, ensuring all rows have the same status.
+
+# Arguments
+- `df::AbstractDataFrame`: DataFrame with a `pr_status` column
+
+# Returns
+`String`: The PR status value (e.g., "post_pr" or "pre_pr")
+
+# Throws
+`AssertionError`: If the DataFrame contains multiple different PR status values
+"""
 function get_pr_status(df::T) where {T <: DataFrames.AbstractDataFrame}
     @assert length(unique(df.pr_status)) == 1
     return df.pr_status[1]
@@ -647,6 +876,20 @@ function get_cal(url::T) where {T <: AbstractString}
     return Try.unwrap(cal_result)
 end
 
+"""
+    _get_cal(url::T) where {T<:AbstractString}
+
+Internal function to fetch calendar content from a URL with error handling.
+
+Validates that the URL uses HTTPS protocol and attempts to fetch the content.
+
+# Arguments
+- `url::AbstractString`: URL to the iCalendar file
+
+# Returns
+`Try.Result`: A `Try.Ok` containing the HTTP response if successful, or a `Try.Err` 
+containing the error if the URL is insecure or the request fails
+"""
 function _get_cal(url::T) where {T <: AbstractString}
     if !startswith(url, "https://")
         return Try.Err(DomainError(url, "Insecure protocol!"))
