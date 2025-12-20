@@ -12,6 +12,7 @@ using Printf: Printf
 using Try: Try
 
 # Include all source files
+include("types.jl")
 include("calendar_parsing.jl")
 include("event_processing.jl")
 include("presence_analysis.jl")
