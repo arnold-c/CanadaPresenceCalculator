@@ -6,18 +6,9 @@ default_acceptable_timezones = [
 ]
 
 """
-    create_df(events)
+    create_events(events)
 
-Create a DataFrame from a list of events.
-The output DataFrame has the following columns:
-
-  - `start_datetime`::`DateTime`
-  - `end_datetime`::`DateTime`
-  - `entry_port`::String
-  - `exit_port`::String
-  - `duration_days`::Int
-  - `notes`::String
-  - `cumulative_duration`::Int
+Create a Vector of Events from a list of event dictionaries.
 
 # Arguments
 - `events::Vector{AbstractDict}`: Vector of event dictionaries from calendar
@@ -26,66 +17,45 @@ The output DataFrame has the following columns:
 - `filter_to_present::Bool`: If `true`, only include events where end_datetime <= today's date.
   If `false`, include all events (default: `false`)
 """
-function create_df(
+function create_events(
         events::Vector{T},
         day_type = "post_pr";
         acceptable_timezones = default_acceptable_timezones,
         filter_to_present::Bool = false,
     ) where {T <: AbstractDict}
-    df = DataFrames.DataFrame(;
-        start_datetime = Dates.DateTime[],
-        end_datetime = Dates.DateTime[],
-        entry_port = String[],
-        exit_port = String[],
-        duration_days = Float64[],
-        pr_status = String[],
-        notes = String[],
-    )
 
-    # First, add all events to the DataFrame
+    event_list = Event[]
+    pr_status_enum = day_type == "pre_pr" ? PrePR : PostPR
+
+    # First, add all events to the list
     for event in events
-        add_event_to_df!(
-            df,
+        evt = create_event(
             event,
-            day_type;
+            pr_status_enum;
             acceptable_timezones = acceptable_timezones,
         )
+        push!(event_list, evt)
     end
 
     # If filter_to_present is true, filter to only include events up to the current/most recent visit end date
     if filter_to_present
-        cutoff_date = find_current_or_most_recent_end_date(df)
-        DataFrames.subset!(
-            df,
-            :end_datetime => end_dt -> Dates.Date.(end_dt) .<= cutoff_date,
-        )
+        cutoff_date = find_current_or_most_recent_end_date(event_list)
+        filter!(e -> Dates.Date(e.end_datetime) <= cutoff_date, event_list)
     end
 
-    df[!, :cumulative_duration] = cumsum(df[!, :duration_days])
-
-    DataFrames.select!(df, DataFrames.Not(:notes), :notes)
-
-    return df
+    return event_list
 end
 
 """
-    add_event_to_df!(df, event)
+    create_event(event, pr_status)
 
-Add an event to a DataFrame.
-It should contain information on the start and end datetime of the event, and entry and exit ports.
-
-# Arguments
-- `df::AbstractDataFrame`: DataFrame to add the event to
-- `event::AbstractDict`: Event dictionary from calendar
-- `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
-- `acceptable_timezones`: Vector of acceptable timezone strings
+Create an Event object from a dictionary.
 """
-function add_event_to_df!(
-        df::T1,
-        event::T2,
-        day_type = "post_pr";
+function create_event(
+        event::AbstractDict,
+        pr_status::PRStatus;
         acceptable_timezones = default_acceptable_timezones,
-    ) where {T1 <: DataFrames.AbstractDataFrame, T2 <: AbstractDict}
+    )
     entry_port, exit_port = ports(event)
     start_dt = start_datetime(
         event;
@@ -94,46 +64,33 @@ function add_event_to_df!(
     end_dt = end_datetime(
         event;
         acceptable_timezones = acceptable_timezones
-
     )
 
-    duration_days =
-        Dates.days(
+    duration_days = Dates.days(
         Dates.Date(end_dt) - Dates.Date(start_dt)
     ) + 1.0
-    if day_type == "pre_pr"
+
+    if pr_status == PrePR
         duration_days *= 0.5
     end
+
     notes = event_notes(event)
 
-    details = (;
-        start_datetime = start_dt,
-        end_datetime = end_dt,
+    return Event(
+        start_dt,
+        end_dt,
         entry_port,
         exit_port,
         duration_days,
-        pr_status = day_type,
-        notes,
+        pr_status,
+        notes
     )
-    push!(df, details)
-
-    return nothing
 end
 
 """
     start_datetime(event::T; acceptable_timezones = default_acceptable_timezones) where {T<:AbstractDict}
 
 Get the start datetime of an event from an iCalendar event dictionary.
-
-# Arguments
-- `event::AbstractDict`: Event dictionary from calendar
-- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
-
-# Returns
-`DateTime`: The start datetime of the event
-
-# Throws
-`ErrorException`: If the event uses a date instead of datetime, or if the timezone is not acceptable
 """
 function start_datetime(
         event::T;
@@ -150,16 +107,6 @@ end
     end_datetime(event::T; acceptable_timezones = default_acceptable_timezones) where {T<:AbstractDict}
 
 Get the end datetime of an event from an iCalendar event dictionary.
-
-# Arguments
-- `event::AbstractDict`: Event dictionary from calendar
-- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
-
-# Returns
-`DateTime`: The end datetime of the event
-
-# Throws
-`ErrorException`: If the event uses a date instead of datetime, or if the timezone is not acceptable
 """
 function end_datetime(
         event::T;
@@ -179,21 +126,6 @@ end
     ) where {T1<:AbstractDict, T2<:AbstractString}
 
 Extract and validate the datetime from an iCalendar event dictionary.
-
-Searches for the appropriate datetime field (DTSTART or DTEND) in the event dictionary,
-validates that it uses a datetime (not just a date), and verifies the timezone is acceptable.
-
-# Arguments
-- `event::AbstractDict`: Event dictionary from calendar
-- `type::AbstractString`: Either "start" or "end" to specify which datetime to extract
-- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
-
-# Returns
-`DateTime`: The parsed datetime from the event, or `nothing` if no datetime field is found
-
-# Throws
-`ErrorException`: If the event uses a date instead of datetime (VALUE=DATE), or if the
-timezone is not in the acceptable timezones list
 """
 function get_datetime(
         event::T1,
@@ -229,7 +161,6 @@ end
     ports(event::T) where {T<:AbstractDict}
 
 Get the entry and exit ports of an event.
-If only one port is specified in the calendar title, it is used as both the entry and exit port.
 """
 function ports(event::T) where {T <: AbstractDict}
     all_ports = split(event["SUMMARY"], "\\;")
@@ -243,7 +174,6 @@ end
     event_notes(event::T) where {T<:AbstractDict}
 
 Get the notes of an event.
-If no notes are present, an empty string is returned.
 """
 function event_notes(event::T) where {T <: AbstractDict}
     if haskey(event, "DESCRIPTION")
@@ -253,18 +183,45 @@ function event_notes(event::T) where {T <: AbstractDict}
 end
 
 """
-    create_time_in_canada_df(url::T) where {T<:AbstractString}
+    find_current_or_most_recent_end_date(events::Vector{Event})
 
-Create a DataFrame from a calendar URL containing travel events.
-
-# Arguments
-- `url::AbstractString`: URL to the iCalendar file
-- `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
-- `acceptable_timezones`: Vector of acceptable timezone strings (default: North American timezones)
-- `filter_to_present::Bool`: If `true`, only include events up to the end_datetime of today's date.
-  If `false`, include all events in the calendar (default: `false`)
+Find the end_datetime of the visit that contains today's date.
+If today is not within any visit, return the most recent end_datetime.
 """
-function create_time_in_canada_df(
+function find_current_or_most_recent_end_date(events::Vector{Event})
+    today = Dates.today()
+
+    # Check if today falls within any visit
+    for event in events
+        start_date = Dates.Date(event.start_datetime)
+        end_date = Dates.Date(event.end_datetime)
+
+        if start_date <= today <= end_date
+            return end_date
+        end
+    end
+
+    # If today is not within any visit, return the most recent end_datetime
+    # that is <= today
+    past_events = filter(e -> Dates.Date(e.end_datetime) <= today, events)
+
+    if !isempty(past_events)
+        return maximum(e -> Dates.Date(e.end_datetime), past_events)
+    else
+        # All visits are in the future, return the earliest end_datetime
+        if !isempty(events)
+            return minimum(e -> Dates.Date(e.end_datetime), events)
+        end
+    end
+    return today
+end
+
+"""
+    create_time_in_canada_events(url::T) where {T<:AbstractString}
+
+Create a Vector of Events from a calendar URL containing travel events.
+"""
+function create_time_in_canada_events(
         url::T,
         day_type = "post_pr";
         acceptable_timezones = default_acceptable_timezones,
@@ -277,7 +234,7 @@ function create_time_in_canada_df(
 
     events = split_events(body)
 
-    return create_df(
+    return create_events(
         events,
         day_type;
         acceptable_timezones = acceptable_timezones,
@@ -285,4 +242,4 @@ function create_time_in_canada_df(
     )
 end
 
-export default_acceptable_timezones, create_df, create_time_in_canada_df
+export default_acceptable_timezones, create_events, create_time_in_canada_events
