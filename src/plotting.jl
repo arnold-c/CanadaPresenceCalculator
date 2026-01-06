@@ -20,7 +20,6 @@ function theme_adjustments()
         Colorbar = (;
             labelsize = 20,
             labelfont = :bold,
-            labelfont = :bold,
         ),
     )
 end

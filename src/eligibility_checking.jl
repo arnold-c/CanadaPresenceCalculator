@@ -64,7 +64,7 @@ function check_time_requirement(
 
     icon = meet_criteria ? "✅" : "❌"
 
-    println("$('='^65)\n")
+	println("="^60)
     println("$icon Meet criteria: $meet_criteria $icon")
     println("Been in Canada:")
     println(
@@ -122,7 +122,7 @@ function check_time_requirement(
 
     icon = meet_criteria ? "✅" : "❌"
 
-    println("=================================\n")
+	println("="^60)
     println("$icon Meet criteria: $meet_criteria $icon")
     println(
         "Been in Canada for $days_in_canada out of $total_days days ($days_in_canada_pct%)"
@@ -181,6 +181,7 @@ end
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
         return_details = false,
+        planning_mode = false,
     )
 
 Calculate the total number of days accumulated towards citizenship requirements at a specific date.
@@ -192,13 +193,24 @@ function calculate_days_at_date(
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
         return_details = false,
+        planning_mode = false,
     )
     pr_date = get_pr_date(pr_events)
+
+    # Determine the effective end date based on planning_mode
+    effective_end_date = if planning_mode
+        check_date
+    else
+        # Use the current or most recent trip end date
+        all_events = vcat(pr_events, temp_events)
+        current_or_recent_end = find_current_or_most_recent_end_date(all_events)
+        min(check_date, current_or_recent_end)
+    end
 
     filtered_pr_list = create_presence_list(pr_events)
     filtered_pr_list = filter_presence_list(
         filtered_pr_list,
-        check_date;
+        effective_end_date;
         requirement_time_period = requirement_time_period,
     )
 
@@ -206,7 +218,7 @@ function calculate_days_at_date(
         filtered_temp_list = create_presence_list(temp_events)
         filtered_temp_list = filter_presence_list(
             filtered_temp_list,
-            check_date - Dates.Day(requirement_time_period - 1),
+            effective_end_date - Dates.Day(requirement_time_period - 1),
             pr_date - Dates.Day(1),
         )
         temp_days_in_canada = count(p -> p.presence, filtered_temp_list)
