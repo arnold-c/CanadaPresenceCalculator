@@ -2,27 +2,28 @@ using Dates
 using Printf
 using .PRChecker: Event, DailyPresence, PRStatus, PostPR, PrePR
 
+export check_citizenship_time_requirement,
+    check_pr_time_requirement
+
 """
-    check_time_requirement(
+    check_citizenship_time_requirement(
         pr_events::Vector{Event},
         temp_events::Vector{Event},
         application_date::Dates.Date;
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
-        print_details = true
     )
 
 Check if the time in Canada requirements are met for citizenship on a specific application date.
 """
-function check_time_requirement(
+function check_citizenship_time_requirement(
         pr_events::Vector{Event},
         temp_events::Vector{Event},
         application_date::Dates.Date;
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
-        print_details = true
     )
     pr_date = get_pr_date(pr_events)
 
@@ -64,7 +65,8 @@ function check_time_requirement(
 
     icon = meet_criteria ? "✅" : "❌"
 
-	println("="^60)
+    println("="^60)
+    println("Citizenship check")
     println("$icon Meet criteria: $meet_criteria $icon")
     println("Been in Canada:")
     println(
@@ -82,32 +84,55 @@ function check_time_requirement(
 end
 
 """
-    check_time_requirement(
+    check_pr_time_requirement(
         events::Vector{Event};
         min_required_time = 730,
         requirement_time_period = 5 * 365,
         planning_mode = false,
-        print_details = true,
     )
 
 Check if the time in Canada requirements are met for a single residency status.
 """
-function check_time_requirement(
+function check_pr_time_requirement(
         events::Vector{Event};
         min_required_time = 730,
         requirement_time_period = 5 * 365,
         planning_mode = false,
-        print_details = true,
     )
     min_required_time_pct = Printf.@sprintf "%.1f" 100 * min_required_time / requirement_time_period
 
     presence_list = create_presence_list(events)
-    filtered_list = filter_presence_list(
-        presence_list,
-        events;
-        requirement_time_period = requirement_time_period,
-        planning_mode = planning_mode,
-    )
+    post_pr_events = filter(e -> e.pr_status == PostPR, events)
+    pr_start_date = if isempty(post_pr_events)
+        nothing
+    else
+        minimum(e -> Dates.Date(e.start_datetime), post_pr_events)
+    end
+    if isnothing(pr_start_date)
+        error("No PostPR events found to determine PR start date")
+    end
+
+    function end_date_for_mode()
+        if planning_mode
+            if isempty(presence_list)
+                return Dates.today()
+            end
+            return presence_list[end].date
+        end
+        return min(Dates.today(), find_current_or_most_recent_end_date(events))
+    end
+
+    function filtered_list_for_end_date(end_date)
+        period_start = end_date - Dates.Day(requirement_time_period - 1)
+        start_date = max(pr_start_date, period_start)
+        if start_date > end_date
+            return DailyPresence[], start_date
+        end
+        return filter_presence_list(presence_list, start_date, end_date), start_date
+    end
+
+    end_date = end_date_for_mode()
+    filtered_list, window_start_date = filtered_list_for_end_date(end_date)
 
     days_in_canada = count(p -> p.presence, filtered_list)
     total_days = length(filtered_list)
@@ -118,18 +143,74 @@ function check_time_requirement(
         "0.0"
     end
 
-    meet_criteria = days_in_canada >= min_required_time
+    today = Dates.today()
+    last_event_end_date = isempty(events) ? today : maximum(e -> Dates.Date(e.end_datetime), events)
+    last_event_end_estimated = any(
+        e -> Dates.Date(e.end_datetime) == last_event_end_date && e.end_date_estimated,
+        events,
+    )
+    last_event_end_label = last_event_end_estimated ? " (estimated)" : ""
 
-    icon = meet_criteria ? "✅" : "❌"
+    function stats_on_date(check_date)
+        date_filtered_list, start_date = filtered_list_for_end_date(check_date)
+        days_at_date = count(p -> p.presence, date_filtered_list)
+        total_days_at_date = length(date_filtered_list)
+        pct_at_date = if total_days_at_date > 0
+            Printf.@sprintf "%.1f" 100 * days_at_date / total_days_at_date
+        else
+            "0.0"
+        end
+        meets_criteria = days_at_date >= min_required_time
+        icon = meets_criteria ? "✅" : "❌"
+        start_label = start_date == pr_start_date ? "PR entry date" : "rolling window start"
+        return (
+            days = days_at_date,
+            total_days = total_days_at_date,
+            pct = pct_at_date,
+            meets = meets_criteria,
+            icon = icon,
+            start_date = start_date,
+            start_label = start_label,
+        )
+    end
 
-	println("="^60)
-    println("$icon Meet criteria: $meet_criteria $icon")
+    today_stats = stats_on_date(today)
+    last_event_stats = stats_on_date(last_event_end_date)
+
+    println("="^60)
     println(
-        "Been in Canada for $days_in_canada out of $total_days days ($days_in_canada_pct%)"
+        "PR Requirements: Need at least $min_required_time days out of $requirement_time_period days ($min_required_time_pct%)"
+    )
+    println("Window start: $window_start_date")
+    println("\nEligibility checks:")
+    println("\t- on $today (today): $(today_stats.icon) $(today_stats.meets) $(today_stats.icon)")
+    println(
+        "\t\t- $(today_stats.days) of $(today_stats.total_days) days " *
+            "($(today_stats.pct)%)"
     )
     println(
-        "Needed at least $min_required_time days out of $requirement_time_period days ($min_required_time_pct%)"
+        "\t\t- required $min_required_time days ($min_required_time_pct%)"
     )
+    println(
+        "\t\t- window start $(today_stats.start_date) ($(today_stats.start_label))"
+    )
+    if planning_mode
+        println(
+            "\t- on $last_event_end_date$last_event_end_label: " *
+                "$(last_event_stats.icon) $(last_event_stats.meets) $(last_event_stats.icon)"
+        )
+        println(
+            "\t\t- $(last_event_stats.days) of $(last_event_stats.total_days) days " *
+                "($(last_event_stats.pct)%)"
+        )
+        println(
+            "\t\t- required $min_required_time days ($min_required_time_pct%)"
+        )
+        println(
+            "\t\t- window start $(last_event_stats.start_date) " *
+                "($(last_event_stats.start_label))"
+        )
+    end
 
     return nothing
 end
@@ -289,5 +370,3 @@ function check_citizenship_application_date(
         "Application date $application_date is before the earliest eligible application date of $earliest_application_date"
     )
 end
-
-export check_time_requirement
