@@ -5,6 +5,16 @@ default_acceptable_timezones = [
     "America/Edmonton",
 ]
 
+const END_DATE_PREFIX_REGEX = r"(?i)^\s*(?:\[(?:est|estimate|estimated|temp|temporary|tmp)\]|\((?:est|estimate|estimated|temp|temporary|tmp)\)|(?:est|estimate|estimated|temp|temporary|tmp)\s*-\s*)\s*"
+
+function strip_end_date_prefix(summary::AbstractString)
+    prefix_match = match(END_DATE_PREFIX_REGEX, summary)
+    if prefix_match === nothing
+        return summary, false
+    end
+    return strip(replace(summary, END_DATE_PREFIX_REGEX => "")), true
+end
+
 """
     create_events(events)
 
@@ -14,8 +24,9 @@ Create a Vector of Events from a list of event dictionaries.
 - `events::Vector{AbstractDict}`: Vector of event dictionaries from calendar
 - `day_type::String`: Either "post_pr" or "pre_pr" to indicate permanent resident status
 - `acceptable_timezones`: Vector of acceptable timezone strings
-- `filter_to_present::Bool`: If `true`, only include events where end_datetime <= today's date.
-  If `false`, include all events (default: `false`)
+- `filter_to_present::Bool`: If `true`, include events up to the current/most recent
+  visit end date, clamping ongoing visits to that date. If `false`, include all events
+  (default: `false`)
 """
 function create_events(
         events::Vector{T},
@@ -37,10 +48,36 @@ function create_events(
         push!(event_list, evt)
     end
 
-    # If filter_to_present is true, filter to only include events up to the current/most recent visit end date
+    # If filter_to_present is true, include events up to the current/most recent visit end date
     if filter_to_present
         cutoff_date = find_current_or_most_recent_end_date(event_list)
-        filter!(e -> Dates.Date(e.end_datetime) <= cutoff_date, event_list)
+        present_events = Event[]
+        for event in event_list
+            start_date = Dates.Date(event.start_datetime)
+            if start_date <= cutoff_date
+                end_date = Dates.Date(event.end_datetime)
+                adjusted_end = min(end_date, cutoff_date)
+                adjusted_end_dt = Dates.DateTime(adjusted_end)
+                duration_days = Dates.days(adjusted_end - start_date) + 1.0
+                if event.pr_status == PrePR
+                    duration_days *= 0.5
+                end
+                push!(
+                    present_events,
+                    Event(
+                        event.start_datetime,
+                        adjusted_end_dt,
+                        event.entry_port,
+                        event.exit_port,
+                        duration_days,
+                        event.pr_status,
+                        event.notes,
+                        event.end_date_estimated,
+                    ),
+                )
+            end
+        end
+        event_list = present_events
     end
 
     return event_list
@@ -56,7 +93,8 @@ function create_event(
         pr_status::PRStatus;
         acceptable_timezones = default_acceptable_timezones,
     )
-    entry_port, exit_port = ports(event)
+    summary, end_date_estimated = strip_end_date_prefix(string(event["SUMMARY"]))
+    entry_port, exit_port = ports(summary)
     start_dt = start_datetime(
         event;
         acceptable_timezones = acceptable_timezones
@@ -83,7 +121,8 @@ function create_event(
         exit_port,
         duration_days,
         pr_status,
-        notes
+        notes,
+        end_date_estimated
     )
 end
 
@@ -158,16 +197,26 @@ function get_datetime(
 end
 
 """
+    ports(summary::T) where {T<:AbstractString}
+
+Get the entry and exit ports of an event summary string.
+"""
+function ports(summary::T) where {T <: AbstractString}
+    all_ports = split(summary, "\\;")
+    if length(all_ports) == 1
+        return repeat(all_ports, 2)
+    end
+    return [all_ports[1], all_ports[2]]
+end
+
+"""
     ports(event::T) where {T<:AbstractDict}
 
 Get the entry and exit ports of an event.
 """
 function ports(event::T) where {T <: AbstractDict}
-    all_ports = split(event["SUMMARY"], "\\;")
-    if length(all_ports) == 1
-        return repeat(all_ports, 2)
-    end
-    return [all_ports[1], all_ports[2]]
+    summary, _ = strip_end_date_prefix(string(event["SUMMARY"]))
+    return ports(summary)
 end
 
 """
@@ -197,6 +246,9 @@ function find_current_or_most_recent_end_date(events::Vector{Event})
         end_date = Dates.Date(event.end_datetime)
 
         if start_date <= today <= end_date
+            if event.end_date_estimated
+                return today
+            end
             return end_date
         end
     end

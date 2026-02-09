@@ -13,6 +13,7 @@ struct Event
     duration_days::Float64
     pr_status::PRStatus
     notes::String
+    end_date_estimated::Bool
 end
 
 struct DailyPresence

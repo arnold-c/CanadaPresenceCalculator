@@ -41,6 +41,7 @@ function create_time_in_canada_csv(
             duration_days = e.duration_days,
             pr_status = string(e.pr_status),
             notes = e.notes,
+            end_date_estimated = e.end_date_estimated,
         ), events
     )
 
