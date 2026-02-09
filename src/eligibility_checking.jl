@@ -6,6 +6,87 @@ export check_citizenship_time_requirement,
     check_pr_time_requirement
 
 """
+    citizenship_stats_on_date(
+        pr_events::Vector{Event},
+        temp_events::Vector{Event},
+        check_date::Dates.Date;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        planning_mode = false,
+    )
+
+Calculate citizenship eligibility stats on a specific date.
+"""
+function citizenship_stats_on_date(
+        pr_events::Vector{Event},
+        temp_events::Vector{Event},
+        check_date::Dates.Date;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        planning_mode = false,
+    )
+    pr_date = get_pr_date(pr_events)
+    min_pr_contribution = min_required_time - max_temp_contribution
+    earliest_application_date = pr_date + Dates.Day(min_pr_contribution)
+
+    all_events = vcat(pr_events, temp_events)
+    effective_end_date = if planning_mode
+        check_date
+    else
+        current_or_recent_end = find_current_or_most_recent_end_date(all_events)
+        min(check_date, current_or_recent_end)
+    end
+    window_start_date = calculate_start_date(
+        pr_date,
+        effective_end_date;
+        requirement_time_period = requirement_time_period,
+    )
+    window_start_label = window_start_date == pr_date ? "PR entry date" : "rolling window start"
+
+    temp_window_start_date = effective_end_date - Dates.Day(requirement_time_period - 1)
+    temp_window_end_date = pr_date - Dates.Day(1)
+
+    details = calculate_days_at_date(
+        pr_events,
+        temp_events,
+        check_date;
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+        return_details = true,
+        planning_mode = planning_mode,
+    )
+
+    pr_total_days = length(details.filtered_pr_list)
+    pr_days_in_canada_pct = if pr_total_days > 0
+        Printf.@sprintf "%.1f" 100 * details.pr_days / pr_total_days
+    else
+        "0.0"
+    end
+
+    min_required_time_pct = Printf.@sprintf "%.1f" 100 * min_required_time / requirement_time_period
+
+    meets_criteria = check_date >= earliest_application_date && details.total_days >= min_required_time
+
+    return (
+        meets = meets_criteria,
+        total_days = details.total_days,
+        pr_days = details.pr_days,
+        temp_days = details.temp_days,
+        temp_days_counted = details.temp_days_counted,
+        pr_total_days = pr_total_days,
+        pr_days_pct = pr_days_in_canada_pct,
+        earliest_application_date = earliest_application_date,
+        min_required_time_pct = min_required_time_pct,
+        window_start_date = window_start_date,
+        window_start_label = window_start_label,
+        temp_window_start_date = temp_window_start_date,
+        temp_window_end_date = temp_window_end_date,
+    )
+end
+
+"""
     check_citizenship_time_requirement(
         pr_events::Vector{Event},
         temp_events::Vector{Event},
@@ -13,6 +94,7 @@ export check_citizenship_time_requirement,
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
+        planning_mode = false,
     )
 
 Check if the time in Canada requirements are met for citizenship on a specific application date.
@@ -24,6 +106,7 @@ function check_citizenship_time_requirement(
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
+        planning_mode = false,
     )
     pr_date = get_pr_date(pr_events)
 
@@ -34,50 +117,35 @@ function check_citizenship_time_requirement(
         max_temp_contribution,
     )
 
-    details = calculate_days_at_date(
-        pr_events,
-        temp_events,
-        application_date;
-        requirement_time_period = requirement_time_period,
-        max_temp_contribution = max_temp_contribution,
-        return_details = true,
-    )
-
-    pr_total_days = length(details.filtered_pr_list)
-    pr_days_in_canada = details.pr_days
-
-    pr_days_in_canada_pct = if pr_total_days > 0
-        Printf.@sprintf "%.1f" 100 * pr_days_in_canada / pr_total_days
-    else
-        "0.0"
-    end
-
-    meet_criteria = is_eligible_on_date(
+    stats = citizenship_stats_on_date(
         pr_events,
         temp_events,
         application_date;
         min_required_time = min_required_time,
         requirement_time_period = requirement_time_period,
         max_temp_contribution = max_temp_contribution,
+        planning_mode = planning_mode,
     )
 
-    min_required_time_pct = Printf.@sprintf "%.1f" 100 * min_required_time / requirement_time_period
-
-    icon = meet_criteria ? "✅" : "❌"
+    icon = stats.meets ? "✅" : "❌"
 
     println("="^60)
     println("Citizenship check")
-    println("$icon Meet criteria: $meet_criteria $icon")
+    println("$icon Meet criteria: $(stats.meets) $icon")
     println("Been in Canada:")
     println(
-        "\t- as a temporary resident for $(details.temp_days) days, which count for $(details.temp_days_counted) days"
+        "\t- as a temporary resident for $(stats.temp_days) days, which count for $(stats.temp_days_counted) days"
     )
     println(
-        "\t- as a PR for $(details.pr_days) out of $pr_total_days days ($pr_days_in_canada_pct%)"
+        "\t  temp window: $(stats.temp_window_start_date) to $(stats.temp_window_end_date)"
     )
-    println("\nThis totals $(details.total_days) days in Canada")
     println(
-        "Needed at least $min_required_time days out of $requirement_time_period days ($min_required_time_pct%)"
+        "\t- as a PR for $(stats.pr_days) out of $(stats.pr_total_days) days ($(stats.pr_days_pct)%)"
+    )
+    println("\t  window: $(stats.window_start_date) ($(stats.window_start_label)) to $application_date (application date)")
+    println("\nThis totals $(stats.total_days) days in Canada")
+    println(
+        "Needed at least $min_required_time days out of $requirement_time_period days ($(stats.min_required_time_pct)%)"
     )
 
     return nothing
@@ -234,24 +302,19 @@ function is_eligible_on_date(
         min_required_time = 1095,
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
+        planning_mode = false,
     )
-    pr_date = get_pr_date(pr_events)
-
-    # Check if the date is after the minimum PR contribution period
-    min_pr_contribution = min_required_time - max_temp_contribution
-    if check_date < pr_date + Dates.Day(min_pr_contribution)
-        return false
-    end
-
-    total_days = calculate_days_at_date(
+    stats = citizenship_stats_on_date(
         pr_events,
         temp_events,
         check_date;
+        min_required_time = min_required_time,
         requirement_time_period = requirement_time_period,
         max_temp_contribution = max_temp_contribution,
+        planning_mode = planning_mode,
     )
 
-    return total_days >= min_required_time
+    return stats.meets
 end
 
 """
