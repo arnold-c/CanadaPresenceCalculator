@@ -25,3 +25,14 @@ pub enum PrCheckerError {
 
 /// Convenience result type for PR checker operations.
 pub type Result<T> = std::result::Result<T, PrCheckerError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_error_formats_message() {
+        let err = PrCheckerError::Config("missing".to_string());
+        assert_eq!(format!("{err}"), "config error: missing");
+    }
+}

@@ -412,3 +412,55 @@ fn run_csv(config: &Config, filter_to_present: Option<bool>, out: Option<String>
     create_time_in_canada_csv(&pr_events_present, &dir)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_file() -> PathBuf {
+        let mut path = std::env::temp_dir();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("prchecker_config_{nanos}.toml"));
+        fs::write(&path, "").expect("write temp file");
+        path
+    }
+
+    #[test]
+    fn parse_date_accepts_iso_date() {
+        let date = parse_date("2024-01-02").expect("date");
+        assert_eq!(date, chrono::NaiveDate::from_ymd_opt(2024, 1, 2).unwrap());
+    }
+
+    #[test]
+    fn parse_date_rejects_invalid() {
+        let err = parse_date("2024-13-40").expect_err("expected error");
+        match err {
+            PrCheckerError::Date(message) => assert!(!message.is_empty()),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_config_path_uses_explicit_path() {
+        let path = temp_file();
+        let resolved = resolve_config_path(Some(&path)).expect("path resolved");
+        assert_eq!(resolved, path);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn resolve_config_path_errors_without_default() {
+        let err = resolve_config_path(None).expect_err("expected error");
+        match err {
+            PrCheckerError::Config(message) => {
+                assert!(message.contains("No config file provided"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+}

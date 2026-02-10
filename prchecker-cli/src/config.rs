@@ -196,3 +196,86 @@ impl Config {
         Ok(config)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn write_temp_file(contents: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("prchecker_config_{nanos}.toml"));
+        fs::write(&path, contents).expect("write temp config");
+        path
+    }
+
+    #[test]
+    fn options_defaults_are_set() {
+        let options = Options::default();
+        assert_eq!(options.acceptable_timezones.len(), 4);
+        assert!(!options.planning_mode);
+        assert!(options.timezone_strict);
+        assert!(!options.filter_to_present);
+    }
+
+    #[test]
+    fn pr_defaults_are_set() {
+        let pr = PrConfig::default();
+        assert_eq!(pr.min_required_days, 730);
+        assert_eq!(pr.requirement_period_days, 5 * 365);
+    }
+
+    #[test]
+    fn citizenship_defaults_are_set() {
+        let citizen = CitizenshipConfig::default();
+        assert_eq!(citizen.min_required_days, 1095);
+        assert_eq!(citizen.requirement_period_days, 5 * 365);
+        assert_eq!(citizen.max_temp_days, 365);
+        assert!(citizen.application_date.is_none());
+    }
+
+    #[test]
+    fn outputs_defaults_are_set() {
+        let outputs = OutputsConfig::default();
+        assert_eq!(outputs.csv_dir, "out");
+        assert!(matches!(outputs.format, OutputFormat::Text));
+    }
+
+    #[test]
+    fn from_path_reads_toml_and_applies_defaults() {
+        let path = write_temp_file(
+            r#"
+[calendars]
+pr_url = "https://example.com/pr.ics"
+visit_url = "https://example.com/visit.ics"
+
+[outputs]
+format = "json"
+"#,
+        );
+        let config = Config::from_path(&path).expect("config parsed");
+        assert_eq!(config.calendars.pr_url, "https://example.com/pr.ics");
+        assert_eq!(config.calendars.visit_url, "https://example.com/visit.ics");
+        assert!(matches!(config.outputs.format, OutputFormat::Json));
+        assert_eq!(config.outputs.csv_dir, "out");
+        assert!(config.citizenship.application_date.is_none());
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn from_path_returns_config_error_on_invalid_toml() {
+        let path = write_temp_file("invalid = [");
+        let err = Config::from_path(&path).expect_err("expected parse error");
+        match err {
+            PrCheckerError::Config(_) => {}
+            other => panic!("expected config error, got {other:?}"),
+        }
+        fs::remove_file(path).ok();
+    }
+}

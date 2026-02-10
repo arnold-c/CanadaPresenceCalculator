@@ -222,3 +222,177 @@ pub fn find_current_or_most_recent_end_date(events: &[Event]) -> NaiveDate {
 
     today
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event_map(summary: &str, start: &str, end: &str) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        map.insert("SUMMARY".to_string(), summary.to_string());
+        map.insert(
+            "DTSTART;TZID=America/Toronto".to_string(),
+            start.to_string(),
+        );
+        map.insert(
+            "DTEND;TZID=America/Toronto".to_string(),
+            end.to_string(),
+        );
+        map
+    }
+
+    #[test]
+    fn strip_end_date_prefix_detects_estimates() {
+        let (stripped, estimated) = strip_end_date_prefix("[estimated] YYZ\\;YVR");
+        assert_eq!(stripped, "YYZ\\;YVR");
+        assert!(estimated);
+    }
+
+    #[test]
+    fn strip_end_date_prefix_leaves_clean_summary() {
+        let (stripped, estimated) = strip_end_date_prefix("YYZ\\;YVR");
+        assert_eq!(stripped, "YYZ\\;YVR");
+        assert!(!estimated);
+    }
+
+    #[test]
+    fn ports_parses_entry_and_exit() {
+        assert_eq!(ports("YYZ\\;YVR"), ("YYZ".to_string(), "YVR".to_string()));
+        assert_eq!(ports("YYZ"), ("YYZ".to_string(), "YYZ".to_string()));
+    }
+
+    #[test]
+    fn create_event_builds_event_and_weights_prepr() {
+        let mut map = event_map("YYZ\\;YVR", "20240101T000000", "20240103T000000");
+        map.insert("DESCRIPTION".to_string(), "notes".to_string());
+        let event = create_event(
+            &map,
+            PRStatus::PrePR,
+            &["America/Toronto".to_string()],
+            true,
+        )
+        .expect("event");
+        assert_eq!(event.entry_port, "YYZ");
+        assert_eq!(event.exit_port, "YVR");
+        assert_eq!(event.duration_days, 1.5);
+        assert_eq!(event.notes, "notes");
+    }
+
+    #[test]
+    fn create_event_errors_on_missing_summary() {
+        let mut map = HashMap::new();
+        map.insert(
+            "DTSTART;TZID=America/Toronto".to_string(),
+            "20240101T000000".to_string(),
+        );
+        map.insert(
+            "DTEND;TZID=America/Toronto".to_string(),
+            "20240102T000000".to_string(),
+        );
+        let err = create_event(&map, PRStatus::PostPR, &["America/Toronto".to_string()], true)
+            .expect_err("should fail");
+        match err {
+            PrCheckerError::Parse(message) => assert!(message.contains("Missing SUMMARY")),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn create_event_rejects_unacceptable_timezone() {
+        let map = event_map("YYZ", "20240101T000000", "20240102T000000");
+        let err = create_event(&map, PRStatus::PostPR, &[], true).expect_err("should fail");
+        match err {
+            PrCheckerError::Date(message) => {
+                assert!(message.contains("acceptable timezone"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn create_event_errors_on_date_only_fields() {
+        let mut map = HashMap::new();
+        map.insert("SUMMARY".to_string(), "YYZ".to_string());
+        map.insert(
+            "DTSTART;VALUE=DATE".to_string(),
+            "20240101".to_string(),
+        );
+        map.insert(
+            "DTEND;VALUE=DATE".to_string(),
+            "20240102".to_string(),
+        );
+        let err = create_event(&map, PRStatus::PostPR, &["America/Toronto".to_string()], true)
+            .expect_err("should fail");
+        match err {
+            PrCheckerError::Date(message) => {
+                assert!(message.contains("not a datetime"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn find_current_or_most_recent_end_date_handles_estimated() {
+        let today = chrono::Local::now().date_naive();
+        let event = Event {
+            start_datetime: today
+                .checked_sub_days(chrono::Days::new(1))
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            end_datetime: today
+                .checked_add_days(chrono::Days::new(2))
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: true,
+        };
+        let end = find_current_or_most_recent_end_date(&[event]);
+        assert_eq!(end, today);
+    }
+
+    #[test]
+    fn find_current_or_most_recent_end_date_prefers_recent_past() {
+        let today = chrono::Local::now().date_naive();
+        let past_end = today.checked_sub_days(chrono::Days::new(2)).unwrap();
+        let past_event = Event {
+            start_datetime: past_end
+                .checked_sub_days(chrono::Days::new(1))
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            end_datetime: past_end.and_hms_opt(0, 0, 0).unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        };
+        let future_event = Event {
+            start_datetime: today
+                .checked_add_days(chrono::Days::new(1))
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            end_datetime: today
+                .checked_add_days(chrono::Days::new(3))
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        };
+        let end = find_current_or_most_recent_end_date(&[future_event, past_event]);
+        assert_eq!(end, past_end);
+    }
+}

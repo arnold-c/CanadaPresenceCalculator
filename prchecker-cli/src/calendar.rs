@@ -83,3 +83,42 @@ fn cal_to_dict(lines: &[String]) -> Result<HashMap<String, String>> {
 
     Ok(map)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_cal_rejects_insecure_url() {
+        let err = get_cal("http://example.com/cal.ics").expect_err("should fail");
+        match err {
+            PrCheckerError::Config(message) => {
+                assert!(message.contains("Insecure protocol"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn split_events_parses_event_blocks() {
+        let body = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:YYZ\\;YVR\nSTATUS:CONFIRMED\nSEQUENCE:0\nDTSTART;TZID=America/Toronto:20240101T000000\nDTEND;TZID=America/Toronto:20240102T000000\nEND:VEVENT\nEND:VCALENDAR";
+        let events = split_events(body).expect("events parsed");
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.get("SUMMARY").map(String::as_str), Some("YYZ\\;YVR"));
+        assert!(!event.contains_key("STATUS"));
+        assert!(!event.contains_key("SEQUENCE"));
+    }
+
+    #[test]
+    fn split_events_errors_when_no_events() {
+        let body = "BEGIN:VCALENDAR\nEND:VCALENDAR";
+        let err = split_events(body).expect_err("should fail");
+        match err {
+            PrCheckerError::Parse(message) => {
+                assert!(message.contains("no events found"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+}

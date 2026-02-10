@@ -598,3 +598,156 @@ pub fn check_citizenship_application_date(
         application_date, earliest_application_date
     )))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_event(start: NaiveDate, end: NaiveDate, status: PRStatus) -> Event {
+        Event {
+            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
+            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: status,
+            notes: String::new(),
+            end_date_estimated: false,
+        }
+    }
+
+    #[test]
+    fn get_pr_date_returns_earliest_start() {
+        let events = vec![
+            make_event(
+                NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2024, 2, 2).unwrap(),
+                PRStatus::PostPR,
+            ),
+            make_event(
+                NaiveDate::from_ymd_opt(2024, 1, 5).unwrap(),
+                NaiveDate::from_ymd_opt(2024, 1, 6).unwrap(),
+                PRStatus::PostPR,
+            ),
+        ];
+        let date = get_pr_date(&events).expect("pr date");
+        assert_eq!(date, NaiveDate::from_ymd_opt(2024, 1, 5).unwrap());
+    }
+
+    #[test]
+    fn get_pr_date_errors_on_empty() {
+        let err = get_pr_date(&[]).expect_err("expected error");
+        match err {
+            PrCheckerError::Date(message) => assert!(message.contains("No PR events")),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn check_citizenship_application_date_rejects_too_early() {
+        let pr_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let application_date = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
+        let err = check_citizenship_application_date(application_date, pr_date, 10, 5)
+            .expect_err("expected error");
+        match err {
+            PrCheckerError::Date(message) => {
+                assert!(message.contains("earliest eligible"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn calculate_days_at_date_counts_pr_and_temp_days() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let temp_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 4).unwrap(),
+            PRStatus::PrePR,
+        )];
+        let details = calculate_days_at_date(
+            &pr_events,
+            &temp_events,
+            NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
+            10,
+            365,
+            true,
+        )
+        .expect("details");
+        assert_eq!(details.pr_days, 3);
+        assert_eq!(details.temp_days, 2);
+        assert_eq!(details.temp_days_counted, 1.0);
+        assert_eq!(details.total_days, 4.0);
+    }
+
+    #[test]
+    fn calculate_days_at_date_respects_rolling_window() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let details = calculate_days_at_date(
+            &pr_events,
+            &[],
+            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
+            5,
+            365,
+            true,
+        )
+        .expect("details");
+
+        assert_eq!(details.pr_days, 5);
+        assert_eq!(details.filtered_pr_list.len(), 5);
+        assert_eq!(
+            details.filtered_pr_list.first().expect("first").date,
+            NaiveDate::from_ymd_opt(2024, 1, 6).unwrap()
+        );
+        assert_eq!(
+            details.filtered_pr_list.last().expect("last").date,
+            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap()
+        );
+    }
+
+    #[test]
+    fn citizenship_stats_on_date_sets_window_label() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let stats = citizenship_stats_on_date(
+            &pr_events,
+            &[],
+            NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
+            1,
+            10,
+            0,
+            true,
+        )
+        .expect("stats");
+        assert_eq!(stats.window_start_label, "PR entry date");
+        assert_eq!(
+            stats.earliest_application_date,
+            NaiveDate::from_ymd_opt(2024, 1, 11).unwrap()
+        );
+    }
+
+    #[test]
+    fn check_pr_time_requirement_with_today_event() {
+        let today = chrono::Local::now().date_naive();
+        let events = vec![make_event(today, today, PRStatus::PostPR)];
+        let output = check_pr_time_requirement(&events, 1, 1, false, false)
+            .expect("output");
+        assert!(output.today_stats.meets);
+        assert_eq!(output.today_stats.days, 1);
+        assert_eq!(output.today_stats.total_days, 1);
+        assert_eq!(output.last_event_end_date, today);
+        assert!(!output.last_event_end_estimated);
+        assert!(output.last_event_stats.is_none());
+    }
+}

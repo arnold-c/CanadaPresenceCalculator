@@ -188,3 +188,33 @@ pub fn print_forecast_results(
 
     println!("{}", "=".repeat(60));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::PRStatus;
+
+    fn make_event(start: NaiveDate, end: NaiveDate) -> Event {
+        Event {
+            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
+            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        }
+    }
+
+    #[test]
+    fn forecast_eligible_date_returns_current_when_no_minimum() {
+        let date = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+        let pr_events = vec![make_event(date, date)];
+        let result = forecast_eligible_date(&pr_events, &[], 0, 1, 0, false, false, true)
+            .expect("forecast");
+        assert_eq!(result.eligible_date, date);
+        assert!(result.can_meet_with_current_events);
+        assert_eq!(result.days_needed, 0);
+    }
+}

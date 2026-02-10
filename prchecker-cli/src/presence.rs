@@ -131,3 +131,76 @@ pub fn calculate_start_date(
     }
     entry_date
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_event(start: NaiveDate, end: NaiveDate) -> Event {
+        Event {
+            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
+            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        }
+    }
+
+    #[test]
+    fn create_presence_list_deduplicates_overlaps() {
+        let event1 = make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 3).unwrap(),
+        );
+        let event2 = make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 4).unwrap(),
+        );
+        let list = create_presence_list(&[event1, event2]);
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].date, NaiveDate::from_ymd_opt(2024, 1, 1).unwrap());
+        assert_eq!(list[3].date, NaiveDate::from_ymd_opt(2024, 1, 4).unwrap());
+    }
+
+    #[test]
+    fn filter_presence_list_by_range_fills_absences() {
+        let event = make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+        );
+        let list = create_presence_list(&[event]);
+        let filtered = filter_presence_list_by_range(
+            &list,
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 3).unwrap(),
+        );
+        assert_eq!(filtered.len(), 3);
+        assert!(!filtered[2].presence);
+    }
+
+    #[test]
+    fn calculate_start_date_uses_entry_when_window_precedes() {
+        let entry = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 1, 12).unwrap();
+        let start = calculate_start_date(entry, end, 10);
+        assert_eq!(start, entry);
+    }
+
+    #[test]
+    fn calculate_start_date_slides_window() {
+        let entry = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+        let start = calculate_start_date(entry, end, 5);
+        assert_eq!(start, NaiveDate::from_ymd_opt(2024, 1, 6).unwrap());
+    }
+
+    #[test]
+    fn filter_presence_list_by_end_date_empty_returns_empty() {
+        let end = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+        let filtered = filter_presence_list_by_end_date(&[], end, 5);
+        assert!(filtered.is_empty());
+    }
+}

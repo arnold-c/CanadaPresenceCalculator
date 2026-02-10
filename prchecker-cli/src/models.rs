@@ -42,3 +42,38 @@ pub struct DailyPresence {
     /// PR status for the date.
     pub pr_status: PRStatus,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pr_status_serializes_to_snake_case() {
+        let status = PRStatus::PrePR;
+        let json = serde_json::to_string(&status).expect("serialize");
+        assert_eq!(json, "\"pre_p_r\"");
+    }
+
+    #[test]
+    fn event_serializes_with_fields() {
+        let event = Event {
+            start_datetime: NaiveDate::from_ymd_opt(2024, 1, 1)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            end_datetime: NaiveDate::from_ymd_opt(2024, 1, 2)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YVR".to_string(),
+            duration_days: 2.0,
+            pr_status: PRStatus::PostPR,
+            notes: "note".to_string(),
+            end_date_estimated: false,
+        };
+        let json = serde_json::to_string(&event).expect("serialize");
+        assert!(json.contains("entry_port"));
+        assert!(json.contains("duration_days"));
+    }
+}

@@ -52,3 +52,62 @@ pub fn create_time_in_canada_csv(events: &[Event], dir: &str) -> Result<()> {
     writer.flush()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> String {
+        let mut path = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("prchecker_out_{nanos}"));
+        path.to_string_lossy().to_string()
+    }
+
+    fn sample_event() -> Event {
+        Event {
+            start_datetime: chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            end_datetime: chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
+                .unwrap()
+                .and_hms_opt(0, 0, 0)
+                .unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YVR".to_string(),
+            duration_days: 1.0,
+            pr_status: crate::models::PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        }
+    }
+
+    #[test]
+    fn outdir_builds_subpath() {
+        let path = outdir(&["reports", "daily.csv"]);
+        assert!(path.contains("out"));
+        assert!(path.contains("reports"));
+    }
+
+    #[test]
+    fn ensure_outdir_creates_directory() {
+        let dir = temp_dir();
+        ensure_outdir(&dir).expect("create dir");
+        assert!(Path::new(&dir).exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn create_time_in_canada_csv_writes_file() {
+        let dir = temp_dir();
+        create_time_in_canada_csv(&[sample_event()], &dir).expect("write csv");
+        let file_path = Path::new(&dir).join("time-in-canada.csv");
+        let contents = fs::read_to_string(&file_path).expect("read csv");
+        assert!(contents.lines().next().unwrap_or_default().contains("start_datetime"));
+        fs::remove_dir_all(&dir).ok();
+    }
+}
