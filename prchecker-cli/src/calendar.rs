@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::errors::{PrCheckerError, Result};
 
+/// Fetch a calendar URL and return the raw body.
 pub fn get_cal(url: &str) -> Result<String> {
     if !url.starts_with("https://") {
         return Err(PrCheckerError::Config(format!(
@@ -25,6 +26,7 @@ pub fn get_cal(url: &str) -> Result<String> {
     Ok(body)
 }
 
+/// Split a calendar body into raw event maps.
 pub fn split_events(body: &str) -> Result<Vec<HashMap<String, String>>> {
     let mut events = Vec::new();
     let mut in_event = false;
@@ -58,6 +60,7 @@ pub fn split_events(body: &str) -> Result<Vec<HashMap<String, String>>> {
     Ok(events)
 }
 
+/// Convert raw calendar lines into a key-value map.
 fn cal_to_dict(lines: &[String]) -> Result<HashMap<String, String>> {
     let mut map = HashMap::new();
 

@@ -6,15 +6,22 @@ use crate::errors::Result;
 use crate::events::find_current_or_most_recent_end_date;
 use crate::models::Event;
 
+/// Forecast details for citizenship eligibility.
 #[derive(Clone, Debug, Serialize)]
 pub struct ForecastResult {
+    /// Forecasted eligible date.
     pub eligible_date: NaiveDate,
+    /// Additional days needed if not eligible.
     pub days_needed: i64,
+    /// Whether current events can satisfy requirements.
     pub can_meet_with_current_events: bool,
+    /// Whether planning mode was enabled.
     pub planning_mode: bool,
+    /// Force forecast messaging even if eligible.
     pub force_forecast_message: bool,
 }
 
+/// Forecast the earliest eligibility date based on events.
 pub fn forecast_eligible_date(
     pr_events: &[Event],
     temp_events: &[Event],
@@ -144,6 +151,7 @@ pub fn forecast_eligible_date(
     Ok(result)
 }
 
+/// Print human-friendly forecast results.
 pub fn print_forecast_results(
     result: &ForecastResult,
     min_required_time: i64,

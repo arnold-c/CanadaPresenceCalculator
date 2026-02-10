@@ -3,77 +3,107 @@ use std::path::Path;
 
 use crate::errors::{PrCheckerError, Result};
 
+/// Supported output formats.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OutputFormat {
+    /// Human-friendly text output.
     Text,
+    /// JSON output for machine consumption.
     Json,
 }
 
+/// Default output format is text.
 impl Default for OutputFormat {
     fn default() -> Self {
         OutputFormat::Text
     }
 }
 
+/// Top-level configuration loaded from TOML.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Config {
+    /// Calendar source URLs.
     pub calendars: Calendars,
+    /// General options with defaults.
     #[serde(default)]
     pub options: Options,
+    /// PR eligibility configuration.
     #[serde(default)]
     pub pr: PrConfig,
+    /// Citizenship eligibility configuration.
     #[serde(default)]
     pub citizenship: CitizenshipConfig,
+    /// Output formatting configuration.
     #[serde(default)]
     pub outputs: OutputsConfig,
 }
 
+/// Calendar URLs used to load travel events.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Calendars {
+    /// Calendar URL for PR events.
     pub pr_url: String,
+    /// Calendar URL for temporary visits.
     pub visit_url: String,
 }
 
+/// Behavioral options that affect event parsing and filtering.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Options {
+    /// Allowed timezones for event parsing.
     #[serde(default = "default_timezones")]
     pub acceptable_timezones: Vec<String>,
+    /// If true, include future events in calculations.
     #[serde(default)]
     pub planning_mode: bool,
+    /// If true, reject events with unacceptable timezones.
     #[serde(default = "default_true")]
     pub timezone_strict: bool,
+    /// If true, limit CSV to present day.
     #[serde(default)]
     pub filter_to_present: bool,
 }
 
+/// PR eligibility settings.
 #[derive(Clone, Debug, Deserialize)]
 pub struct PrConfig {
+    /// Minimum required PR days.
     #[serde(default = "default_pr_min_required_days")]
     pub min_required_days: i64,
+    /// Rolling window length in days.
     #[serde(default = "default_requirement_period_days")]
     pub requirement_period_days: i64,
 }
 
+/// Citizenship eligibility settings.
 #[derive(Clone, Debug, Deserialize)]
 pub struct CitizenshipConfig {
+    /// Minimum required days in Canada.
     #[serde(default = "default_citizenship_min_required_days")]
     pub min_required_days: i64,
+    /// Rolling window length in days.
     #[serde(default = "default_requirement_period_days")]
     pub requirement_period_days: i64,
+    /// Max temporary resident days that count.
     #[serde(default = "default_max_temp_days")]
     pub max_temp_days: i64,
+    /// Optional citizenship application date.
     pub application_date: Option<String>,
 }
 
+/// Output formatting and destination settings.
 #[derive(Clone, Debug, Deserialize)]
 pub struct OutputsConfig {
+    /// Directory for CSV outputs.
     #[serde(default = "default_csv_dir")]
     pub csv_dir: String,
+    /// Output format for console results.
     #[serde(default)]
     pub format: OutputFormat,
 }
 
+/// Default list of allowed timezones.
 fn default_timezones() -> Vec<String> {
     vec![
         "America/New_York".to_string(),
@@ -83,30 +113,37 @@ fn default_timezones() -> Vec<String> {
     ]
 }
 
+/// Default directory for CSV outputs.
 fn default_csv_dir() -> String {
     "out".to_string()
 }
 
+/// Default value for strict timezone behavior.
 fn default_true() -> bool {
     true
 }
 
+/// Default rolling window length in days.
 fn default_requirement_period_days() -> i64 {
     5 * 365
 }
 
+/// Default minimum PR days required.
 fn default_pr_min_required_days() -> i64 {
     730
 }
 
+/// Default minimum citizenship days required.
 fn default_citizenship_min_required_days() -> i64 {
     1095
 }
 
+/// Default maximum temporary days that count.
 fn default_max_temp_days() -> i64 {
     365
 }
 
+/// Defaults for options when not provided.
 impl Default for Options {
     fn default() -> Self {
         Options {
@@ -118,6 +155,7 @@ impl Default for Options {
     }
 }
 
+/// Defaults for PR settings when not provided.
 impl Default for PrConfig {
     fn default() -> Self {
         PrConfig {
@@ -127,6 +165,7 @@ impl Default for PrConfig {
     }
 }
 
+/// Defaults for citizenship settings when not provided.
 impl Default for CitizenshipConfig {
     fn default() -> Self {
         CitizenshipConfig {
@@ -138,6 +177,7 @@ impl Default for CitizenshipConfig {
     }
 }
 
+/// Defaults for outputs when not provided.
 impl Default for OutputsConfig {
     fn default() -> Self {
         OutputsConfig {
@@ -148,6 +188,7 @@ impl Default for OutputsConfig {
 }
 
 impl Config {
+    /// Load config from a TOML file path.
     pub fn from_path(path: &Path) -> Result<Self> {
         let contents = std::fs::read_to_string(path)?;
         let config: Config = toml::from_str(&contents)

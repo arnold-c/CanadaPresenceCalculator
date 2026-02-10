@@ -1,0 +1,27 @@
+[calendars]
+pr_url = "https://example.com/pr-calendar.ics"
+visit_url = "https://example.com/visit-calendar.ics"
+
+[options]
+acceptable_timezones = [
+  "America/New_York",
+  "America/Toronto",
+  "America/Vancouver",
+  "America/Edmonton",
+]
+planning_mode = true
+timezone_strict = true
+
+[pr]
+min_required_days = 730
+requirement_period_days = 1825
+
+[citizenship]
+min_required_days = 1095
+requirement_period_days = 1825
+max_temp_days = 365
+application_date = "2027-01-01"
+
+[outputs]
+csv_dir = "out"
+format = "text"

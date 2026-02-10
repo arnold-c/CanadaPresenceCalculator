@@ -10,64 +10,112 @@ use crate::presence::{
     filter_presence_list_by_range,
 };
 
+/// Computed PR eligibility stats for a specific date.
 #[derive(Clone, Debug, Serialize)]
 pub struct PrCheckStats {
+    /// Days in Canada during the window.
     pub days: i64,
+    /// Total days in the window.
     pub total_days: i64,
+    /// Percent of days present as a string.
     pub pct: String,
+    /// Whether the requirement is met.
     pub meets: bool,
+    /// Display icon for the status.
     pub icon: String,
+    /// Window start date used for calculation.
     pub start_date: NaiveDate,
+    /// Label describing the start date.
     pub start_label: String,
 }
 
+/// Output payload for the PR eligibility check.
 #[derive(Clone, Debug, Serialize)]
 pub struct PrCheckOutput {
+    /// Minimum required PR days.
     pub min_required_days: i64,
+    /// Rolling window length in days.
     pub requirement_period_days: i64,
+    /// Minimum required percentage as a string.
     pub min_required_time_pct: String,
+    /// Calculated start date for the window.
     pub window_start_date: NaiveDate,
+    /// Stats for the current day.
     pub today_stats: PrCheckStats,
+    /// Stats at the last event end date when planning.
     pub last_event_stats: Option<PrCheckStats>,
+    /// End date of the last event.
     pub last_event_end_date: NaiveDate,
+    /// Whether the last end date is estimated.
     pub last_event_end_estimated: bool,
+    /// Whether planning mode was enabled.
     pub planning_mode: bool,
 }
 
+/// Detailed day counts for a specific date.
 #[derive(Clone, Debug, Serialize)]
 pub struct DaysAtDateDetails {
+    /// Total counted days including temp weighting.
     pub total_days: f64,
+    /// PR days present.
     pub pr_days: i64,
+    /// Temporary resident days present.
     pub temp_days: i64,
+    /// Temporary days counted after weighting.
     pub temp_days_counted: f64,
+    /// Filtered PR presence list.
     pub filtered_pr_list: Vec<DailyPresence>,
+    /// Filtered temporary presence list.
     pub filtered_temp_list: Vec<DailyPresence>,
 }
 
+/// Computed citizenship eligibility statistics.
 #[derive(Clone, Debug, Serialize)]
 pub struct CitizenshipStats {
+    /// Whether the requirements are met.
     pub meets: bool,
+    /// Total counted days in Canada.
     pub total_days: f64,
+    /// PR days present.
     pub pr_days: i64,
+    /// Temporary resident days present.
     pub temp_days: i64,
+    /// Temporary days counted after weighting.
     pub temp_days_counted: f64,
+    /// Total PR days in the window.
     pub pr_total_days: i64,
+    /// PR days percentage as a string.
     pub pr_days_pct: String,
+    /// Earliest eligible application date.
     pub earliest_application_date: NaiveDate,
+    /// Minimum required percentage as a string.
     pub min_required_time_pct: String,
+    /// Window start date for PR calculation.
     pub window_start_date: NaiveDate,
+    /// Label describing the window start.
     pub window_start_label: String,
+    /// Window start for temporary residency.
     pub temp_window_start_date: NaiveDate,
+    /// Window end for temporary residency.
     pub temp_window_end_date: NaiveDate,
 }
 
+/// Output payload for the citizenship check.
 #[derive(Clone, Debug, Serialize)]
 pub struct CitizenshipOutput {
+    /// Application date used for the check.
     pub application_date: NaiveDate,
+    /// Computed eligibility stats.
     pub stats: CitizenshipStats,
+    /// Optional forecast when requirements are unmet.
     pub forecast: Option<ForecastResult>,
 }
 
+/// Check PR time requirements and return structured output.
+///
+/// This expands events into daily presence records, constrains the rolling
+/// window to the PR entry date, then counts days present. Pre-PR events are
+/// excluded entirely from this check; only PostPR events contribute.
 pub fn check_pr_time_requirement(
     events: &[Event],
     min_required_time: i64,
@@ -181,6 +229,11 @@ pub fn check_pr_time_requirement(
     Ok(output)
 }
 
+/// Print human-friendly PR eligibility output.
+///
+/// The output includes the current-day stats and, when in planning mode, a
+/// second check at the last event end date to show the maximum attainable
+/// within the calendar entries.
 fn print_pr_output(output: &PrCheckOutput) {
     println!("{}", "=".repeat(60));
     println!(
@@ -234,6 +287,11 @@ fn print_pr_output(output: &PrCheckOutput) {
     }
 }
 
+/// Check citizenship time requirements and return structured output.
+///
+/// This enforces the earliest possible application date based on PR entry, then
+/// computes total counted days across PR and temporary residency. PR days count
+/// fully, while temporary days count at 0.5 up to the configured maximum.
 pub fn check_citizenship_time_requirement(
     pr_events: &[Event],
     temp_events: &[Event],
@@ -294,6 +352,10 @@ pub fn check_citizenship_time_requirement(
     })
 }
 
+/// Print human-friendly citizenship eligibility output.
+///
+/// The printed summary shows both the temporary-resident window and the PR
+/// window, along with how temporary days are weighted toward the total.
 fn print_citizenship_output(
     stats: &CitizenshipStats,
     application_date: NaiveDate,
@@ -328,6 +390,14 @@ fn print_citizenship_output(
     );
 }
 
+/// Compute citizenship stats for a specific date.
+///
+/// The calculation uses a rolling window ending at `check_date` (or the
+/// current/most-recent trip end date when not planning). PR days are counted
+/// directly within that window. Temporary days are counted only before PR
+/// entry and within the same rolling window, with a 0.5 multiplier capped by
+/// `max_temp_contribution`. The earliest application date is derived from the
+/// minimum PR-only contribution required.
 pub fn citizenship_stats_on_date(
     pr_events: &[Event],
     temp_events: &[Event],
@@ -405,6 +475,10 @@ pub fn citizenship_stats_on_date(
     })
 }
 
+/// Determine if citizenship requirements are met on a date.
+///
+/// This is a convenience wrapper around `citizenship_stats_on_date` that
+/// returns only the boolean eligibility result.
 pub fn is_eligible_on_date(
     pr_events: &[Event],
     temp_events: &[Event],
@@ -426,6 +500,13 @@ pub fn is_eligible_on_date(
     Ok(stats.meets)
 }
 
+/// Calculate day totals and lists for a specific date.
+///
+/// PR days are counted from the PR entry date forward within the rolling
+/// window. Temporary days are counted only from the window start up to the day
+/// before PR entry, then weighted at 0.5 and capped by
+/// `max_temp_contribution`. The returned lists are the per-day presence data
+/// used for totals and percentage calculations.
 pub fn calculate_days_at_date(
     pr_events: &[Event],
     temp_events: &[Event],
@@ -485,6 +566,10 @@ pub fn calculate_days_at_date(
     })
 }
 
+/// Get the earliest PR entry date from PR events.
+///
+/// This is used to anchor the rolling window and to prevent counting PR days
+/// before the actual PR entry.
 pub fn get_pr_date(pr_events: &[Event]) -> Result<NaiveDate> {
     pr_events
         .iter()
@@ -493,6 +578,10 @@ pub fn get_pr_date(pr_events: &[Event]) -> Result<NaiveDate> {
         .ok_or_else(|| PrCheckerError::Date("No PR events found".to_string()))
 }
 
+/// Validate the citizenship application date against PR date.
+///
+/// The earliest possible application date is calculated by requiring a minimum
+/// PR-only contribution equal to `min_required_time - max_temp_contribution`.
 pub fn check_citizenship_application_date(
     application_date: NaiveDate,
     pr_date: NaiveDate,

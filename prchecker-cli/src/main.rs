@@ -8,24 +8,32 @@ use prchecker::events::create_time_in_canada_events;
 use prchecker::models::PRStatus;
 use prchecker::output::create_time_in_canada_csv;
 
+/// CLI arguments for the PR checker tool.
 #[derive(Parser)]
 #[command(name = "prchecker")]
 #[command(about = "PR and citizenship time-in-Canada checker")]
 struct Cli {
+    /// Optional config file path.
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Optional output format override.
     #[arg(long, value_enum)]
     format: Option<FormatArg>,
+    /// Subcommand to execute.
     #[command(subcommand)]
     command: Commands,
 }
 
+/// CLI output format choices.
 #[derive(ValueEnum, Clone, Copy, Debug)]
 enum FormatArg {
+    /// Human-friendly text output.
     Text,
+    /// JSON output for machine consumption.
     Json,
 }
 
+/// Convert CLI format to config output format.
 impl From<FormatArg> for OutputFormat {
     fn from(value: FormatArg) -> Self {
         match value {
@@ -35,54 +43,78 @@ impl From<FormatArg> for OutputFormat {
     }
 }
 
+/// Subcommands supported by the CLI.
 #[derive(Subcommand)]
 enum Commands {
+    /// Run PR and citizenship checks together.
     Run {
+        /// Override planning mode from config.
         #[arg(long)]
         planning_mode: Option<bool>,
+        /// Override citizenship application date.
         #[arg(long)]
         citizenship_application_date: Option<String>,
+        /// Override PR minimum required days.
         #[arg(long)]
         pr_min_required_days: Option<i64>,
+        /// Override PR requirement window size in days.
         #[arg(long)]
         pr_requirement_period_days: Option<i64>,
+        /// Override citizenship minimum required days.
         #[arg(long)]
         citizen_min_required_days: Option<i64>,
+        /// Override citizenship requirement window size in days.
         #[arg(long)]
         citizen_requirement_period_days: Option<i64>,
+        /// Override max temporary resident days counted.
         #[arg(long)]
         max_temp_days: Option<i64>,
+        /// Limit CSV generation to present day.
         #[arg(long)]
         filter_to_present: Option<bool>,
     },
+    /// Run the PR eligibility check.
     PrCheck {
+        /// Override planning mode from config.
         #[arg(long)]
         planning_mode: Option<bool>,
+        /// Override minimum required days.
         #[arg(long)]
         min_required_days: Option<i64>,
+        /// Override requirement window size in days.
         #[arg(long)]
         requirement_period_days: Option<i64>,
     },
+    /// Run the citizenship eligibility check.
     CitizenshipCheck {
+        /// Override citizenship application date.
         #[arg(long)]
         application_date: Option<String>,
+        /// Override planning mode from config.
         #[arg(long)]
         planning_mode: Option<bool>,
+        /// Override minimum required days.
         #[arg(long)]
         min_required_days: Option<i64>,
+        /// Override requirement window size in days.
         #[arg(long)]
         requirement_period_days: Option<i64>,
+        /// Override max temporary resident days counted.
         #[arg(long)]
         max_temp_days: Option<i64>,
     },
+    /// Generate the time-in-Canada CSV export.
     Csv {
+        /// Limit CSV generation to present day.
         #[arg(long)]
         filter_to_present: Option<bool>,
+        /// Override output directory for CSV.
         #[arg(long)]
         out: Option<String>,
     },
 }
 
+/// Entry point for the CLI binary.
 fn main() {
     if let Err(err) = run() {
         eprintln!("Error: {err}");
@@ -90,6 +122,7 @@ fn main() {
     }
 }
 
+/// Parse CLI args, load config, and dispatch the command.
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let config_path = resolve_config_path(cli.config.as_deref())?;
@@ -150,6 +183,7 @@ fn run() -> Result<()> {
     }
 }
 
+/// Resolve the config path or return a config error.
 fn resolve_config_path(path: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = path {
         return Ok(path.to_path_buf());
@@ -163,11 +197,13 @@ fn resolve_config_path(path: Option<&Path>) -> Result<PathBuf> {
     ))
 }
 
+/// Parse an ISO date string into a NaiveDate.
 fn parse_date(value: &str) -> Result<chrono::NaiveDate> {
     chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .map_err(|err| PrCheckerError::Date(err.to_string()))
 }
 
+/// Run PR and citizenship checks with shared config.
 fn run_all(
     config: &Config,
     planning_mode_override: Option<bool>,
@@ -263,6 +299,7 @@ fn run_all(
     Ok(())
 }
 
+/// Run the PR eligibility check command.
 fn run_pr_check(
     config: &Config,
     planning_mode_override: Option<bool>,
@@ -301,6 +338,7 @@ fn run_pr_check(
     Ok(())
 }
 
+/// Run the citizenship eligibility check command.
 fn run_citizenship_check(
     config: &Config,
     application_date: Option<String>,
@@ -359,6 +397,7 @@ fn run_citizenship_check(
     Ok(())
 }
 
+/// Generate a time-in-Canada CSV export.
 fn run_csv(config: &Config, filter_to_present: Option<bool>, out: Option<String>) -> Result<()> {
     let filter_to_present = filter_to_present.unwrap_or(true);
     let dir = out.unwrap_or_else(|| config.outputs.csv_dir.clone());

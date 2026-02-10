@@ -8,8 +8,10 @@ use crate::calendar::{get_cal, split_events};
 use crate::errors::{PrCheckerError, Result};
 use crate::models::{Event, PRStatus};
 
+/// Prefixes that signal estimated end dates in summaries.
 const PREFIX_OPTIONS: &str = "est|estimate|estimated|temp|temporary|tmp";
 
+/// Compiled regex for stripping estimated end-date prefixes.
 static END_DATE_PREFIX_REGEX: Lazy<Regex> = Lazy::new(|| {
     let pattern = format!(
         r"(?i)^\s*(?:\[(?:{opts})\]|\((?:{opts})\)|(?:{opts})\s*-\s*)\s*",
@@ -18,6 +20,7 @@ static END_DATE_PREFIX_REGEX: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&pattern).expect("END_DATE_PREFIX_REGEX should compile")
 });
 
+/// Remove estimated end-date prefixes from a summary string.
 pub fn strip_end_date_prefix(summary: &str) -> (String, bool) {
     if let Some(matched) = END_DATE_PREFIX_REGEX.find(summary) {
         let stripped = END_DATE_PREFIX_REGEX.replace(summary, "");
@@ -27,6 +30,7 @@ pub fn strip_end_date_prefix(summary: &str) -> (String, bool) {
     (summary.to_string(), false)
 }
 
+/// Fetch calendar events and normalize them into Event records.
 pub fn create_time_in_canada_events(
     url: &str,
     pr_status: PRStatus,
@@ -45,6 +49,7 @@ pub fn create_time_in_canada_events(
     )
 }
 
+/// Convert raw calendar maps into typed Event entries.
 pub fn create_events(
     events: &[HashMap<String, String>],
     pr_status: PRStatus,
@@ -92,6 +97,7 @@ pub fn create_events(
     Ok(event_list)
 }
 
+/// Convert a raw calendar map into a single Event.
 pub fn create_event(
     event: &HashMap<String, String>,
     pr_status: PRStatus,
@@ -123,6 +129,7 @@ pub fn create_event(
     })
 }
 
+/// Parse a DTSTART/DTEND datetime with timezone validation.
 fn get_datetime(
     event: &HashMap<String, String>,
     kind: &str,
@@ -153,6 +160,7 @@ fn get_datetime(
     Err(PrCheckerError::Date(format!("Event {kind} date not found")))
 }
 
+/// Parse entry and exit ports from a summary field.
 pub fn ports(summary: &str) -> (String, String) {
     let parts: Vec<&str> = summary.split("\\;").collect();
     if parts.len() == 1 {
@@ -161,6 +169,7 @@ pub fn ports(summary: &str) -> (String, String) {
     (parts[0].to_string(), parts[1].to_string())
 }
 
+/// Extract event notes from the DESCRIPTION field.
 fn event_notes(event: &HashMap<String, String>) -> String {
     event
         .get("DESCRIPTION")
@@ -168,6 +177,13 @@ fn event_notes(event: &HashMap<String, String>) -> String {
         .unwrap_or_else(String::new)
 }
 
+/// Determine the effective end date for presence calculations.
+///
+/// The function prefers the end date of an event that spans today. If that
+/// event's end is estimated, it returns today to avoid projecting beyond the
+/// known range. If there is no current event, it returns the most recent past
+/// event end date. If only future events exist, it returns the earliest future
+/// end date. If the list is empty, it returns today.
 pub fn find_current_or_most_recent_end_date(events: &[Event]) -> NaiveDate {
     let today = chrono::Local::now().date_naive();
 
