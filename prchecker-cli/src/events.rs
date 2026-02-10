@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -95,6 +95,51 @@ pub fn create_events(
     }
 
     Ok(event_list)
+}
+
+/// Clip events to a date range and adjust durations.
+pub fn filter_events_by_range(
+    events: &[Event],
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+) -> Vec<Event> {
+    if start_date > end_date {
+        return Vec::new();
+    }
+
+    let mut filtered = Vec::new();
+    for event in events {
+        let event_start = event.start_datetime.date();
+        let event_end = event.end_datetime.date();
+
+        if event_end < start_date || event_start > end_date {
+            continue;
+        }
+
+        let adjusted_start = std::cmp::max(event_start, start_date);
+        let adjusted_end = std::cmp::min(event_end, end_date);
+        let adjusted_start_dt =
+            NaiveDateTime::new(adjusted_start, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        let adjusted_end_dt =
+            NaiveDateTime::new(adjusted_end, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        let mut duration_days = (adjusted_end - adjusted_start).num_days() as f64 + 1.0;
+        if event.pr_status == PRStatus::PrePR {
+            duration_days *= 0.5;
+        }
+
+        filtered.push(Event {
+            start_datetime: adjusted_start_dt,
+            end_datetime: adjusted_end_dt,
+            entry_port: event.entry_port.clone(),
+            exit_port: event.exit_port.clone(),
+            duration_days,
+            pr_status: event.pr_status,
+            notes: event.notes.clone(),
+            end_date_estimated: event.end_date_estimated,
+        });
+    }
+
+    filtered
 }
 
 /// Convert a raw calendar map into a single Event.
@@ -234,10 +279,7 @@ mod tests {
             "DTSTART;TZID=America/Toronto".to_string(),
             start.to_string(),
         );
-        map.insert(
-            "DTEND;TZID=America/Toronto".to_string(),
-            end.to_string(),
-        );
+        map.insert("DTEND;TZID=America/Toronto".to_string(), end.to_string());
         map
     }
 
@@ -289,8 +331,13 @@ mod tests {
             "DTEND;TZID=America/Toronto".to_string(),
             "20240102T000000".to_string(),
         );
-        let err = create_event(&map, PRStatus::PostPR, &["America/Toronto".to_string()], true)
-            .expect_err("should fail");
+        let err = create_event(
+            &map,
+            PRStatus::PostPR,
+            &["America/Toronto".to_string()],
+            true,
+        )
+        .expect_err("should fail");
         match err {
             PrCheckerError::Parse(message) => assert!(message.contains("Missing SUMMARY")),
             other => panic!("unexpected error: {other:?}"),
@@ -313,16 +360,15 @@ mod tests {
     fn create_event_errors_on_date_only_fields() {
         let mut map = HashMap::new();
         map.insert("SUMMARY".to_string(), "YYZ".to_string());
-        map.insert(
-            "DTSTART;VALUE=DATE".to_string(),
-            "20240101".to_string(),
-        );
-        map.insert(
-            "DTEND;VALUE=DATE".to_string(),
-            "20240102".to_string(),
-        );
-        let err = create_event(&map, PRStatus::PostPR, &["America/Toronto".to_string()], true)
-            .expect_err("should fail");
+        map.insert("DTSTART;VALUE=DATE".to_string(), "20240101".to_string());
+        map.insert("DTEND;VALUE=DATE".to_string(), "20240102".to_string());
+        let err = create_event(
+            &map,
+            PRStatus::PostPR,
+            &["America/Toronto".to_string()],
+            true,
+        )
+        .expect_err("should fail");
         match err {
             PrCheckerError::Date(message) => {
                 assert!(message.contains("not a datetime"));

@@ -2,11 +2,16 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::path::{Path, PathBuf};
 
 use prchecker::config::{Config, OutputFormat};
-use prchecker::eligibility::{check_citizenship_time_requirement, check_pr_time_requirement};
+use prchecker::eligibility::{
+    check_citizenship_time_requirement, check_pr_time_requirement, get_pr_date,
+};
 use prchecker::errors::{PrCheckerError, Result};
-use prchecker::events::create_time_in_canada_events;
+use prchecker::events::{
+    create_time_in_canada_events, filter_events_by_range, find_current_or_most_recent_end_date,
+};
 use prchecker::models::PRStatus;
-use prchecker::output::create_time_in_canada_csv;
+use prchecker::output::{create_time_in_canada_csv, create_time_in_canada_csv_named};
+use prchecker::presence::calculate_start_date;
 
 /// CLI arguments for the PR checker tool.
 #[derive(Parser)]
@@ -217,16 +222,11 @@ fn run_all(
 ) -> Result<()> {
     let planning_mode = planning_mode_override.unwrap_or(config.options.planning_mode);
     let filter_to_present = filter_to_present.unwrap_or(true);
-
-    let pr_events_present = create_time_in_canada_events(
-        &config.calendars.pr_url,
-        PRStatus::PrePR,
-        // "post_pr",
-        &config.options.acceptable_timezones,
-        filter_to_present,
-        config.options.timezone_strict,
-    )?;
-    create_time_in_canada_csv(&pr_events_present, &config.outputs.csv_dir)?;
+    let csv_planning_mode = if filter_to_present {
+        false
+    } else {
+        planning_mode
+    };
 
     let all_pr_events = create_time_in_canada_events(
         &config.calendars.pr_url,
@@ -242,6 +242,16 @@ fn run_all(
         &config.options.acceptable_timezones,
         false,
         config.options.timezone_strict,
+    )?;
+
+    let mut all_calendar_events = Vec::new();
+    all_calendar_events.extend_from_slice(&all_pr_events);
+    all_calendar_events.extend_from_slice(&visit_events);
+    all_calendar_events.sort_by_key(|event| event.start_datetime);
+    create_time_in_canada_csv_named(
+        &all_calendar_events,
+        &config.outputs.csv_dir,
+        "time-in-canada-all.csv",
     )?;
 
     let pr_min_required_days = pr_min_required_days.unwrap_or(config.pr.min_required_days);
@@ -270,6 +280,26 @@ fn run_all(
         print_results,
     )?;
 
+    let pr_end_date = if csv_planning_mode {
+        pr_output.last_event_end_date
+    } else {
+        let today = chrono::Local::now().date_naive();
+        std::cmp::min(today, pr_output.last_event_end_date)
+    };
+    let pr_start_date = get_pr_date(&all_pr_events)?;
+    let pr_window_start = std::cmp::max(
+        pr_start_date,
+        pr_end_date - chrono::Duration::days(pr_requirement_period_days - 1),
+    );
+    let mut pr_rolling_events =
+        filter_events_by_range(&all_pr_events, pr_window_start, pr_end_date);
+    pr_rolling_events.sort_by_key(|event| event.start_datetime);
+    create_time_in_canada_csv_named(
+        &pr_rolling_events,
+        &config.outputs.csv_dir,
+        "time-in-canada-pr-rolling.csv",
+    )?;
+
     if print_results {
         println!("{}", "=".repeat(60));
     }
@@ -283,6 +313,39 @@ fn run_all(
         max_temp_days,
         planning_mode,
         print_results,
+    )?;
+
+    let effective_end_date = if csv_planning_mode {
+        application_date
+    } else {
+        let current_or_recent_end = find_current_or_most_recent_end_date(&all_calendar_events);
+        std::cmp::min(application_date, current_or_recent_end)
+    };
+    let citizen_window_start = calculate_start_date(
+        pr_start_date,
+        effective_end_date,
+        citizen_requirement_period_days,
+    );
+    let temp_window_start =
+        effective_end_date - chrono::Duration::days(citizen_requirement_period_days - 1);
+    let temp_window_end = pr_start_date - chrono::Duration::days(1);
+
+    let mut citizen_events = Vec::new();
+    citizen_events.extend_from_slice(&filter_events_by_range(
+        &all_pr_events,
+        citizen_window_start,
+        effective_end_date,
+    ));
+    citizen_events.extend_from_slice(&filter_events_by_range(
+        &visit_events,
+        temp_window_start,
+        temp_window_end,
+    ));
+    citizen_events.sort_by_key(|event| event.start_datetime);
+    create_time_in_canada_csv_named(
+        &citizen_events,
+        &config.outputs.csv_dir,
+        "time-in-canada-citizenship-rolling.csv",
     )?;
 
     if matches!(config.outputs.format, OutputFormat::Json) {

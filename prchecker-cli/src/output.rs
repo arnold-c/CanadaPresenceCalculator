@@ -21,8 +21,13 @@ pub fn ensure_outdir(path: &str) -> Result<()> {
 
 /// Write time-in-Canada events to a CSV file.
 pub fn create_time_in_canada_csv(events: &[Event], dir: &str) -> Result<()> {
+    create_time_in_canada_csv_named(events, dir, "time-in-canada.csv")
+}
+
+/// Write time-in-Canada events to a named CSV file.
+pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &str) -> Result<()> {
     ensure_outdir(dir)?;
-    let file_path = Path::new(dir).join("time-in-canada.csv");
+    let file_path = Path::new(dir).join(filename);
     let mut writer = csv::Writer::from_path(file_path)?;
 
     writer.write_record([
@@ -107,7 +112,11 @@ mod tests {
         create_time_in_canada_csv(&[sample_event()], &dir).expect("write csv");
         let file_path = Path::new(&dir).join("time-in-canada.csv");
         let contents = fs::read_to_string(&file_path).expect("read csv");
-        assert!(contents.lines().next().unwrap_or_default().contains("start_datetime"));
+        assert!(contents
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .contains("start_datetime"));
         fs::remove_dir_all(&dir).ok();
     }
 }
