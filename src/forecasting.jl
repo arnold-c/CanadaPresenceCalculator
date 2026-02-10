@@ -22,14 +22,9 @@ function forecast_eligible_date(
         requirement_time_period = 5 * 365,
         max_temp_contribution = 365,
         print_results = true,
+        force_forecast_message = false,
         planning_mode = false,
     )
-    pr_date = get_pr_date(pr_events)
-
-    # Calculate the earliest possible application date based on PR date
-    min_pr_contribution = min_required_time - max_temp_contribution
-    earliest_possible_date = pr_date + Dates.Day(min_pr_contribution)
-
     # Get the last event end date from the calendar based on planning_mode
     all_events = vcat(pr_events, temp_events)
     last_event_end = if planning_mode
@@ -51,6 +46,17 @@ function forecast_eligible_date(
         # In non-planning mode, use only events up to current or most recent trip
         find_current_or_most_recent_end_date(all_events)
     end
+
+    stats_at_last_event = citizenship_stats_on_date(
+        pr_events,
+        temp_events,
+        last_event_end;
+        min_required_time = min_required_time,
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+        planning_mode = planning_mode,
+    )
+    earliest_possible_date = stats_at_last_event.earliest_application_date
 
     # Try to find an eligible date within the existing calendar events
     # Start from the earliest possible date and check each day
@@ -75,6 +81,7 @@ function forecast_eligible_date(
                 eligible_date = candidate_date,
                 days_needed = 0,
                 can_meet_with_current_events = true,
+                force_forecast_message = force_forecast_message,
                 planning_mode = planning_mode,
             )
 
@@ -87,14 +94,7 @@ function forecast_eligible_date(
     end
 
     # Calculate days accumulated up to the last event
-    days_accumulated = calculate_days_at_date(
-        pr_events,
-        temp_events,
-        last_event_end;
-        requirement_time_period = requirement_time_period,
-        max_temp_contribution = max_temp_contribution,
-        planning_mode = planning_mode,
-    )
+    days_accumulated = stats_at_last_event.total_days
 
     days_still_needed = min_required_time - days_accumulated
     days_needed = max(0, ceil(Int, days_still_needed))
@@ -106,6 +106,7 @@ function forecast_eligible_date(
             eligible_date = forecasted_eligible_date,
             days_needed = 0,
             can_meet_with_current_events = true,
+            force_forecast_message = force_forecast_message,
             planning_mode = planning_mode,
         )
 
@@ -134,6 +135,7 @@ function forecast_eligible_date(
         eligible_date = forecasted_eligible_date,
         days_needed = days_needed,
         can_meet_with_current_events = false,
+        force_forecast_message = force_forecast_message,
         planning_mode = planning_mode,
     )
 
@@ -162,7 +164,8 @@ function print_forecast_results(result, min_required_time, requirement_time_peri
 
     println("="^60)
 
-    if result.can_meet_with_current_events
+    if result.can_meet_with_current_events &&
+            !(haskey(result, :force_forecast_message) && result.force_forecast_message)
         println("✅ Eligible for citizenship application!")
         println("Forecasted eligible date: $(result.eligible_date)")
         println("\nBased on $mode_description,")

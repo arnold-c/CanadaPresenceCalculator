@@ -5,6 +5,104 @@ using .PRChecker: Event, DailyPresence, PRStatus, PostPR, PrePR
 export check_citizenship_time_requirement,
     check_pr_time_requirement
 
+function check_citizenship_time_requirement(
+        pr_events::Vector{Event},
+        temp_events::Vector{Event},
+        application_date::String;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        planning_mode = false,
+    )
+    return check_citizenship_time_requirement(
+        pr_events,
+        temp_events,
+        Dates.Date(application_date);
+        min_required_time = min_required_time,
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+        planning_mode = planning_mode
+    )
+end
+
+"""
+    check_citizenship_time_requirement(
+        pr_events::Vector{Event},
+        temp_events::Vector{Event},
+        application_date::Dates.Date;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        planning_mode = false,
+    )
+
+Check if the time in Canada requirements are met for citizenship on a specific application date.
+"""
+function check_citizenship_time_requirement(
+        pr_events::Vector{Event},
+        temp_events::Vector{Event},
+        application_date::Dates.Date;
+        min_required_time = 1095,
+        requirement_time_period = 5 * 365,
+        max_temp_contribution = 365,
+        planning_mode = false,
+    )
+    pr_date = get_pr_date(pr_events)
+
+    check_citizenship_application_date(
+        application_date,
+        pr_date,
+        min_required_time,
+        max_temp_contribution,
+    )
+
+    stats = citizenship_stats_on_date(
+        pr_events,
+        temp_events,
+        application_date;
+        min_required_time = min_required_time,
+        requirement_time_period = requirement_time_period,
+        max_temp_contribution = max_temp_contribution,
+        planning_mode = planning_mode,
+    )
+
+    icon = stats.meets ? "✅" : "❌"
+
+    println("="^60)
+    println("Citizenship check")
+    println("$icon Meet criteria: $(stats.meets) $icon")
+    println("Been in Canada:")
+    println(
+        "\t- as a temporary resident for $(stats.temp_days) days, which count for $(stats.temp_days_counted) days"
+    )
+    println(
+        "\t  temp window: $(stats.temp_window_start_date) to $(stats.temp_window_end_date)"
+    )
+    println(
+        "\t- as a PR for $(stats.pr_days) out of $(stats.pr_total_days) days ($(stats.pr_days_pct)%)"
+    )
+    println("\t  window: $(stats.window_start_date) ($(stats.window_start_label)) to $application_date (application date)")
+    println("\nThis totals $(stats.total_days) days in Canada")
+    println(
+        "Needed at least $min_required_time days out of $requirement_time_period days ($(stats.min_required_time_pct)%)"
+    )
+
+    if !stats.meets
+        forecast_eligible_date(
+            pr_events,
+            temp_events;
+            min_required_time = min_required_time,
+            requirement_time_period = requirement_time_period,
+            max_temp_contribution = max_temp_contribution,
+            planning_mode = planning_mode,
+            force_forecast_message = true,
+            print_results = true,
+        )
+    end
+
+    return nothing
+end
+
 """
     citizenship_stats_on_date(
         pr_events::Vector{Event},
@@ -86,70 +184,6 @@ function citizenship_stats_on_date(
     )
 end
 
-"""
-    check_citizenship_time_requirement(
-        pr_events::Vector{Event},
-        temp_events::Vector{Event},
-        application_date::Dates.Date;
-        min_required_time = 1095,
-        requirement_time_period = 5 * 365,
-        max_temp_contribution = 365,
-        planning_mode = false,
-    )
-
-Check if the time in Canada requirements are met for citizenship on a specific application date.
-"""
-function check_citizenship_time_requirement(
-        pr_events::Vector{Event},
-        temp_events::Vector{Event},
-        application_date::Dates.Date;
-        min_required_time = 1095,
-        requirement_time_period = 5 * 365,
-        max_temp_contribution = 365,
-        planning_mode = false,
-    )
-    pr_date = get_pr_date(pr_events)
-
-    check_citizenship_application_date(
-        application_date,
-        pr_date,
-        min_required_time,
-        max_temp_contribution,
-    )
-
-    stats = citizenship_stats_on_date(
-        pr_events,
-        temp_events,
-        application_date;
-        min_required_time = min_required_time,
-        requirement_time_period = requirement_time_period,
-        max_temp_contribution = max_temp_contribution,
-        planning_mode = planning_mode,
-    )
-
-    icon = stats.meets ? "✅" : "❌"
-
-    println("="^60)
-    println("Citizenship check")
-    println("$icon Meet criteria: $(stats.meets) $icon")
-    println("Been in Canada:")
-    println(
-        "\t- as a temporary resident for $(stats.temp_days) days, which count for $(stats.temp_days_counted) days"
-    )
-    println(
-        "\t  temp window: $(stats.temp_window_start_date) to $(stats.temp_window_end_date)"
-    )
-    println(
-        "\t- as a PR for $(stats.pr_days) out of $(stats.pr_total_days) days ($(stats.pr_days_pct)%)"
-    )
-    println("\t  window: $(stats.window_start_date) ($(stats.window_start_label)) to $application_date (application date)")
-    println("\nThis totals $(stats.total_days) days in Canada")
-    println(
-        "Needed at least $min_required_time days out of $requirement_time_period days ($(stats.min_required_time_pct)%)"
-    )
-
-    return nothing
-end
 
 """
     check_pr_time_requirement(
