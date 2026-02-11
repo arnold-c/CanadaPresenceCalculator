@@ -39,12 +39,12 @@ pub fn forecast_eligible_date(
     let last_event_end = if planning_mode {
         let last_pr_end = pr_events
             .iter()
-            .map(|event| event.end_datetime.date())
+            .map(|event| event.end_datetime.date_naive())
             .max()
             .unwrap_or_else(|| NaiveDate::from_ymd_opt(1, 1, 1).unwrap());
         let last_temp_end = temp_events
             .iter()
-            .map(|event| event.end_datetime.date())
+            .map(|event| event.end_datetime.date_naive())
             .max()
             .unwrap_or_else(|| NaiveDate::from_ymd_opt(1, 1, 1).unwrap());
         std::cmp::max(last_pr_end, last_temp_end)
@@ -124,9 +124,7 @@ pub fn forecast_eligible_date(
         } else {
             "events up to current or most recent trip"
         };
-        println!(
-            "⚠️  Cannot meet citizenship requirements with {mode_description}."
-        );
+        println!("⚠️  Cannot meet citizenship requirements with {mode_description}.");
         println!(
             "Forecasting eligibility assuming continuous presence in Canada from last entry..."
         );
@@ -157,8 +155,7 @@ pub fn print_forecast_results(
     min_required_time: i64,
     requirement_time_period: i64,
 ) {
-    let min_required_time_pct = 100.0 * min_required_time as f64
-        / requirement_time_period as f64;
+    let min_required_time_pct = 100.0 * min_required_time as f64 / requirement_time_period as f64;
     let mode_description = if result.planning_mode {
         "all calendar entries"
     } else {
@@ -193,11 +190,15 @@ pub fn print_forecast_results(
 mod tests {
     use super::*;
     use crate::models::PRStatus;
+    use chrono::TimeZone;
 
     fn make_event(start: NaiveDate, end: NaiveDate) -> Event {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
         Event {
-            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
-            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
             duration_days: 1.0,
@@ -211,8 +212,8 @@ mod tests {
     fn forecast_eligible_date_returns_current_when_no_minimum() {
         let date = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
         let pr_events = vec![make_event(date, date)];
-        let result = forecast_eligible_date(&pr_events, &[], 0, 1, 0, false, false, true)
-            .expect("forecast");
+        let result =
+            forecast_eligible_date(&pr_events, &[], 0, 1, 0, false, false, true).expect("forecast");
         assert_eq!(result.eligible_date, date);
         assert!(result.can_meet_with_current_events);
         assert_eq!(result.days_needed, 0);

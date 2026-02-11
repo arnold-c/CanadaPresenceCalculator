@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 /// Permanent resident status for an event.
@@ -15,9 +15,9 @@ pub enum PRStatus {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Event {
     /// Event start datetime.
-    pub start_datetime: NaiveDateTime,
+    pub start_datetime: DateTime<FixedOffset>,
     /// Event end datetime.
-    pub end_datetime: NaiveDateTime,
+    pub end_datetime: DateTime<FixedOffset>,
     /// Entry port description.
     pub entry_port: String,
     /// Exit port description.
@@ -46,6 +46,7 @@ pub struct DailyPresence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     #[test]
     fn pr_status_serializes_to_snake_case() {
@@ -56,15 +57,18 @@ mod tests {
 
     #[test]
     fn event_serializes_with_fields() {
+        let offset = FixedOffset::east_opt(0).unwrap();
+        let start = NaiveDate::from_ymd_opt(2024, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 1, 2)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
         let event = Event {
-            start_datetime: NaiveDate::from_ymd_opt(2024, 1, 1)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
-            end_datetime: NaiveDate::from_ymd_opt(2024, 1, 2)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YVR".to_string(),
             duration_days: 2.0,

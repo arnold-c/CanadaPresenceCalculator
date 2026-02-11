@@ -135,7 +135,7 @@ pub fn check_pr_time_requirement(
         .collect();
     let pr_start_date = post_pr_events
         .iter()
-        .map(|event| event.start_datetime.date())
+        .map(|event| event.start_datetime.date_naive())
         .min()
         .ok_or_else(|| PrCheckerError::Date("No PostPR events found".to_string()))?;
 
@@ -163,12 +163,12 @@ pub fn check_pr_time_requirement(
     let today = chrono::Local::now().date_naive();
     let last_event_end_date = events
         .iter()
-        .map(|event| event.end_datetime.date())
+        .map(|event| event.end_datetime.date_naive())
         .max()
         .unwrap_or(today);
-    let last_event_end_estimated = events
-        .iter()
-        .any(|event| event.end_datetime.date() == last_event_end_date && event.end_date_estimated);
+    let last_event_end_estimated = events.iter().any(|event| {
+        event.end_datetime.date_naive() == last_event_end_date && event.end_date_estimated
+    });
 
     let stats_on_date = |check_date: NaiveDate| -> PrCheckStats {
         let (date_filtered_list, start_date) = filtered_list_for_end_date(check_date);
@@ -573,7 +573,7 @@ pub fn calculate_days_at_date(
 pub fn get_pr_date(pr_events: &[Event]) -> Result<NaiveDate> {
     pr_events
         .iter()
-        .map(|event| event.start_datetime.date())
+        .map(|event| event.start_datetime.date_naive())
         .min()
         .ok_or_else(|| PrCheckerError::Date("No PR events found".to_string()))
 }
@@ -602,11 +602,15 @@ pub fn check_citizenship_application_date(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn make_event(start: NaiveDate, end: NaiveDate, status: PRStatus) -> Event {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
         Event {
-            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
-            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
             duration_days: 1.0,
@@ -741,8 +745,7 @@ mod tests {
     fn check_pr_time_requirement_with_today_event() {
         let today = chrono::Local::now().date_naive();
         let events = vec![make_event(today, today, PRStatus::PostPR)];
-        let output = check_pr_time_requirement(&events, 1, 1, false, false)
-            .expect("output");
+        let output = check_pr_time_requirement(&events, 1, 1, false, false).expect("output");
         assert!(output.today_stats.meets);
         assert_eq!(output.today_stats.days, 1);
         assert_eq!(output.today_stats.total_days, 1);

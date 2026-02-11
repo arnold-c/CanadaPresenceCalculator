@@ -43,8 +43,8 @@ pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &s
 
     for event in events {
         writer.write_record([
-            event.start_datetime.to_string(),
-            event.end_datetime.to_string(),
+            event.start_datetime.to_rfc3339(),
+            event.end_datetime.to_rfc3339(),
             event.entry_port.clone(),
             event.exit_port.clone(),
             event.duration_days.to_string(),
@@ -61,6 +61,7 @@ pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn temp_dir() -> String {
         let mut path = std::env::temp_dir();
@@ -73,15 +74,18 @@ mod tests {
     }
 
     fn sample_event() -> Event {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let end = chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
         Event {
-            start_datetime: chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
-            end_datetime: chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YVR".to_string(),
             duration_days: 1.0,

@@ -14,8 +14,8 @@ pub fn create_presence_list(events: &[Event]) -> Vec<DailyPresence> {
     let mut presence_list = Vec::new();
 
     for event in events {
-        let start_date = event.start_datetime.date();
-        let end_date = event.end_datetime.date();
+        let start_date = event.start_datetime.date_naive();
+        let end_date = event.end_datetime.date_naive();
         let mut current = start_date;
         while current <= end_date {
             presence_list.push(DailyPresence {
@@ -95,8 +95,10 @@ pub fn filter_presence_list_by_range(
         .map(|presence| presence.pr_status)
         .unwrap_or(PRStatus::PostPR);
 
-    let present_dates: HashMap<NaiveDate, DailyPresence> =
-        filtered.into_iter().map(|presence| (presence.date, presence)).collect();
+    let present_dates: HashMap<NaiveDate, DailyPresence> = filtered
+        .into_iter()
+        .map(|presence| (presence.date, presence))
+        .collect();
 
     let mut final_list = Vec::new();
     let mut current = start_date;
@@ -135,11 +137,15 @@ pub fn calculate_start_date(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn make_event(start: NaiveDate, end: NaiveDate) -> Event {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
         Event {
-            start_datetime: start.and_hms_opt(0, 0, 0).unwrap(),
-            end_datetime: end.and_hms_opt(0, 0, 0).unwrap(),
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
             duration_days: 1.0,
