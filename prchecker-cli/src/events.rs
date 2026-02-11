@@ -314,38 +314,62 @@ pub fn validate_absence_presence_alignment(
         return Ok(());
     }
 
+    let normalized_description = |value: &str| {
+        let sanitized = value.replace('\n', " ").replace('\r', " ");
+        let trimmed = sanitized.trim();
+        if trimmed.is_empty() {
+            "unknown".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let nearest_presence_end = |target: DateTime<FixedOffset>| {
+        presence_events.iter().min_by_key(|event| {
+            let delta = event.end_datetime - target;
+            delta.num_seconds().abs()
+        })
+    };
+    let nearest_presence_start = |target: DateTime<FixedOffset>| {
+        presence_events.iter().min_by_key(|event| {
+            let delta = event.start_datetime - target;
+            delta.num_seconds().abs()
+        })
+    };
+
     let mut message = String::from("Absence boundaries do not align with presence events.");
     if !missing_start.is_empty() {
-        let list = missing_start
-            .iter()
-            .map(|absence| {
-                format!(
-                    "{} ({})",
-                    absence.start_datetime.to_rfc3339(),
-                    absence.destination.as_str()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        message.push_str(&format!(
-            "\nAbsence start datetime missing presence end: {list}"
-        ));
+        message.push_str("\n\nAbsence start datetime missing presence end:");
+        for absence in &missing_start {
+            let nearest = nearest_presence_end(absence.start_datetime);
+            let (presence_date, presence_port) = match nearest {
+                Some(event) => (event.end_datetime.to_rfc3339(), event.exit_port.clone()),
+                None => ("unknown".to_string(), "unknown".to_string()),
+            };
+            message.push_str(&format!(
+                "\n- {} ({}) nearest presence end: {} port: {}",
+                absence.start_datetime.to_rfc3339(),
+                normalized_description(&absence.reason),
+                presence_date,
+                presence_port
+            ));
+        }
     }
     if !missing_end.is_empty() {
-        let list = missing_end
-            .iter()
-            .map(|absence| {
-                format!(
-                    "{} ({})",
-                    absence.end_datetime.to_rfc3339(),
-                    absence.destination.as_str()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        message.push_str(&format!(
-            "\nAbsence end datetime missing presence start: {list}"
-        ));
+        message.push_str("\n\nAbsence end datetime missing presence start:");
+        for absence in &missing_end {
+            let nearest = nearest_presence_start(absence.end_datetime);
+            let (presence_date, presence_port) = match nearest {
+                Some(event) => (event.start_datetime.to_rfc3339(), event.entry_port.clone()),
+                None => ("unknown".to_string(), "unknown".to_string()),
+            };
+            message.push_str(&format!(
+                "\n- {} ({}) nearest presence start: {} port: {}",
+                absence.end_datetime.to_rfc3339(),
+                normalized_description(&absence.reason),
+                presence_date,
+                presence_port
+            ));
+        }
     }
 
     Err(PrCheckerError::Date(message))
