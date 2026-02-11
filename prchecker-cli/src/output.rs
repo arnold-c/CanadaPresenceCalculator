@@ -50,10 +50,10 @@ pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &s
         writer.write_record([
             event.start_datetime.to_rfc3339(),
             event.end_datetime.to_rfc3339(),
-            event.entry_port.clone(),
-            event.exit_port.clone(),
             event.total_days.to_string(),
             event.eligible_days.to_string(),
+            event.entry_port.clone(),
+            event.exit_port.clone(),
             format!("{:?}", event.pr_status),
             event.notes.clone(),
             event.end_date_estimated.to_string(),
