@@ -243,12 +243,6 @@ pub fn create_event(
     let end_dt = get_datetime(event, "end", acceptable_timezones, timezone_strict)?;
     let total_days = event_total_days_from_dt(start_dt, end_dt);
     let eligible_days = event_eligible_days(total_days, pr_status);
-    // let total_days = (end_dt.date_naive() - start_dt.date_naive()).num_days() as i64 + 1;
-    // let eligible_days = if pr_status == PRStatus::PrePR {
-    //     total_days * 0.5
-    // } else {
-    //     total_days as f64
-    // };
     let notes = event_notes(event);
 
     Ok(Event {

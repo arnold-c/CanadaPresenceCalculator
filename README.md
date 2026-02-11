@@ -123,8 +123,9 @@ https://eservices.cic.gc.ca/rescalc/redir.do?redir=faq
   exit and re-entry dates (exit/entry days are not counted as absences).
 - PR check uses a rolling window (`pr.requirement_period_days`) and counts
   days present from post-PR events, minus absences.
-- Citizenship check uses a rolling window ending at the application date (or
-  the most recent trip end date when not in planning mode).
+- Citizenship check uses a rolling window ending on the day before the
+  application date (or the most recent trip end date when not in planning
+  mode).
 - Pre-PR days count at 0.5, capped by `citizenship.max_temp_days`.
 - Post-PR days for citizenship are counted as the full period from PR start
   through the effective end date, minus absence days.

@@ -104,6 +104,8 @@ pub struct CitizenshipStats {
     pub temp_window_start_date: NaiveDate,
     /// Window end for temporary residency.
     pub temp_window_end_date: NaiveDate,
+    /// Last day counted toward the application.
+    pub effective_end_date: NaiveDate,
 }
 
 /// Output payload for the citizenship check.
@@ -413,7 +415,7 @@ pub fn check_citizenship_time_requirement(
 /// window, along with how temporary days are weighted toward the total.
 fn print_citizenship_output(
     stats: &CitizenshipStats,
-    application_date: NaiveDate,
+    _application_date: NaiveDate,
     min_required_time: i64,
     requirement_time_period: i64,
 ) {
@@ -435,8 +437,8 @@ fn print_citizenship_output(
         stats.pr_total_days, stats.pr_absence_days, stats.pr_days
     );
     println!(
-        "\t  window: {} ({}) to {} (application date)",
-        stats.window_start_date, stats.window_start_label, application_date
+        "\t  window: {} ({}) to {} (day before application date)",
+        stats.window_start_date, stats.window_start_label, stats.effective_end_date
     );
     println!("\t  eligibility percent: {}%", stats.pr_days_pct);
     println!("\nThis totals {:.1} days in Canada", stats.total_days);
@@ -448,7 +450,8 @@ fn print_citizenship_output(
 
 /// Compute citizenship stats for a specific date.
 ///
-/// The calculation uses a rolling window ending at `check_date` (or the
+/// The calculation uses a rolling window ending on the day before `check_date`
+/// (or the
 /// current/most-recent trip end date when not planning). PR days are counted
 /// directly within that window. Temporary days are counted only before PR
 /// entry and within the same rolling window, with a 0.5 multiplier capped by
@@ -468,15 +471,8 @@ pub fn citizenship_stats_on_date(
     let min_pr_contribution = min_required_time - max_temp_contribution;
     let earliest_application_date = pr_date + Duration::days(min_pr_contribution);
 
-    let effective_end_date = if planning_mode {
-        check_date
-    } else {
-        let mut all_events = Vec::new();
-        all_events.extend_from_slice(pr_events);
-        all_events.extend_from_slice(temp_events);
-        let current_or_recent_end = find_current_or_most_recent_end_date(&all_events);
-        std::cmp::min(check_date, current_or_recent_end)
-    };
+    let effective_end_date =
+        citizenship_effective_end_date(pr_events, temp_events, check_date, planning_mode);
 
     let window_start_date =
         calculate_start_date(pr_date, effective_end_date, requirement_time_period);
@@ -532,6 +528,7 @@ pub fn citizenship_stats_on_date(
         window_start_label,
         temp_window_start_date,
         temp_window_end_date,
+        effective_end_date,
     })
 }
 
@@ -579,15 +576,8 @@ pub fn calculate_days_at_date(
     planning_mode: bool,
 ) -> Result<DaysAtDateDetails> {
     let pr_date = get_pr_date(pr_events)?;
-    let effective_end_date = if planning_mode {
-        check_date
-    } else {
-        let mut all_events = Vec::new();
-        all_events.extend_from_slice(pr_events);
-        all_events.extend_from_slice(temp_events);
-        let current_or_recent_end = find_current_or_most_recent_end_date(&all_events);
-        std::cmp::min(check_date, current_or_recent_end)
-    };
+    let effective_end_date =
+        citizenship_effective_end_date(pr_events, temp_events, check_date, planning_mode);
 
     let window_start_date =
         calculate_start_date(pr_date, effective_end_date, requirement_time_period);
@@ -637,6 +627,24 @@ pub fn calculate_days_at_date(
         filtered_pr_list,
         filtered_temp_list,
     })
+}
+
+fn citizenship_effective_end_date(
+    pr_events: &[Event],
+    temp_events: &[Event],
+    check_date: NaiveDate,
+    planning_mode: bool,
+) -> NaiveDate {
+    let application_cutoff = check_date - Duration::days(1);
+    if planning_mode {
+        return application_cutoff;
+    }
+
+    let mut all_events = Vec::new();
+    all_events.extend_from_slice(pr_events);
+    all_events.extend_from_slice(temp_events);
+    let current_or_recent_end = find_current_or_most_recent_end_date(&all_events);
+    std::cmp::min(application_cutoff, current_or_recent_end)
 }
 
 /// Get the earliest PR entry date from PR events.
@@ -735,17 +743,11 @@ mod tests {
     }
 
     #[test]
-    fn check_citizenship_application_date_rejects_too_early() {
+    fn check_citizenship_application_date_warns_when_too_early() {
         let pr_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let application_date = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
-        let err = check_citizenship_application_date(application_date, pr_date, 10, 5)
-            .expect_err("expected error");
-        match err {
-            PrCheckerError::Date(message) => {
-                assert!(message.contains("earliest eligible"));
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
+        let result = check_citizenship_application_date(application_date, pr_date, 10, 5);
+        assert!(result.is_ok());
     }
 
     #[test]
@@ -770,10 +772,10 @@ mod tests {
             true,
         )
         .expect("details");
-        assert_eq!(details.pr_days, 3);
-        assert_eq!(details.temp_days, 2);
-        assert_eq!(details.temp_days_counted, 1.0);
-        assert_eq!(details.total_days, 4.0);
+        assert_eq!(details.pr_days, 2);
+        assert_eq!(details.temp_days, 3);
+        assert_eq!(details.temp_days_counted, 1.5);
+        assert_eq!(details.total_days, 3.5);
     }
 
     #[test]
@@ -798,11 +800,11 @@ mod tests {
         assert_eq!(details.filtered_pr_list.len(), 5);
         assert_eq!(
             details.filtered_pr_list.first().expect("first").date,
-            NaiveDate::from_ymd_opt(2024, 1, 6).unwrap()
+            NaiveDate::from_ymd_opt(2024, 1, 5).unwrap()
         );
         assert_eq!(
             details.filtered_pr_list.last().expect("last").date,
-            NaiveDate::from_ymd_opt(2024, 1, 10).unwrap()
+            NaiveDate::from_ymd_opt(2024, 1, 9).unwrap()
         );
     }
 
@@ -827,8 +829,8 @@ mod tests {
             true,
         )
         .expect("details");
-        assert_eq!(details.pr_days, 2);
-        assert_eq!(details.filtered_pr_list.len(), 4);
+        assert_eq!(details.pr_days, 1);
+        assert_eq!(details.filtered_pr_list.len(), 3);
     }
 
     #[test]
@@ -854,6 +856,42 @@ mod tests {
             stats.earliest_application_date,
             NaiveDate::from_ymd_opt(2024, 1, 11).unwrap()
         );
+    }
+
+    #[test]
+    fn citizenship_stats_excludes_application_date_from_counted_window() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 2, 11).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let temp_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2021, 2, 12).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 4, 4).unwrap(),
+            PRStatus::PrePR,
+        )];
+
+        let stats = citizenship_stats_on_date(
+            &pr_events,
+            &temp_events,
+            &[],
+            NaiveDate::from_ymd_opt(2026, 2, 11).unwrap(),
+            1095,
+            5 * 365,
+            365,
+            true,
+        )
+        .expect("stats");
+
+        assert_eq!(
+            stats.effective_end_date,
+            NaiveDate::from_ymd_opt(2026, 2, 10).unwrap()
+        );
+        assert_eq!(
+            stats.temp_window_start_date,
+            NaiveDate::from_ymd_opt(2021, 2, 12).unwrap()
+        );
+        assert_eq!(stats.pr_total_days, 677);
     }
 
     #[test]
