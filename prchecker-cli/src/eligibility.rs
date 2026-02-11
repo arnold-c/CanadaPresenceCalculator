@@ -2,7 +2,7 @@ use chrono::{Duration, NaiveDate};
 use serde::Serialize;
 
 use crate::errors::{PrCheckerError, Result};
-use crate::events::find_current_or_most_recent_end_date;
+use crate::events::{find_current_or_most_recent_end_date, validate_absence_presence_alignment};
 use crate::forecast::{forecast_eligible_date, ForecastResult};
 use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 use crate::presence::{
@@ -128,6 +128,8 @@ pub fn check_pr_time_requirement(
         "{:.1}",
         100.0 * min_required_time as f64 / requirement_time_period as f64
     );
+
+    validate_absence_presence_alignment(absences, events)?;
 
     let presence_list = create_presence_list_with_absences(events, absences);
     let post_pr_events: Vec<&Event> = events
@@ -311,6 +313,13 @@ pub fn check_citizenship_time_requirement(
         min_required_time,
         max_temp_contribution,
     )?;
+
+    if !absences.is_empty() {
+        let mut presence_events = Vec::new();
+        presence_events.extend_from_slice(pr_events);
+        presence_events.extend_from_slice(temp_events);
+        validate_absence_presence_alignment(absences, &presence_events)?;
+    }
 
     let stats = citizenship_stats_on_date(
         pr_events,

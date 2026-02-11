@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{
     DateTime, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone,
@@ -283,6 +283,74 @@ pub fn create_absence_event(
     })
 }
 
+/// Validate that absence boundaries align with presence events.
+pub fn validate_absence_presence_alignment(
+    absences: &[AbsenceEvent],
+    presence_events: &[Event],
+) -> Result<()> {
+    if absences.is_empty() || presence_events.is_empty() {
+        return Ok(());
+    }
+
+    let mut presence_starts = HashSet::with_capacity(presence_events.len());
+    let mut presence_ends = HashSet::with_capacity(presence_events.len());
+    for event in presence_events {
+        presence_starts.insert(event.start_datetime);
+        presence_ends.insert(event.end_datetime);
+    }
+
+    let mut missing_start = Vec::new();
+    let mut missing_end = Vec::new();
+    for absence in absences {
+        if !presence_ends.contains(&absence.start_datetime) {
+            missing_start.push(absence);
+        }
+        if !presence_starts.contains(&absence.end_datetime) {
+            missing_end.push(absence);
+        }
+    }
+
+    if missing_start.is_empty() && missing_end.is_empty() {
+        return Ok(());
+    }
+
+    let mut message = String::from("Absence boundaries do not align with presence events.");
+    if !missing_start.is_empty() {
+        let list = missing_start
+            .iter()
+            .map(|absence| {
+                format!(
+                    "{} ({})",
+                    absence.start_datetime.to_rfc3339(),
+                    absence.destination.as_str()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        message.push_str(&format!(
+            "\nAbsence start datetime missing presence end: {list}"
+        ));
+    }
+    if !missing_end.is_empty() {
+        let list = missing_end
+            .iter()
+            .map(|absence| {
+                format!(
+                    "{} ({})",
+                    absence.end_datetime.to_rfc3339(),
+                    absence.destination.as_str()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        message.push_str(&format!(
+            "\nAbsence end datetime missing presence start: {list}"
+        ));
+    }
+
+    Err(PrCheckerError::Date(message))
+}
+
 /// Parse a DTSTART/DTEND datetime with timezone validation.
 fn get_datetime(
     event: &HashMap<String, String>,
@@ -410,6 +478,28 @@ mod tests {
         map
     }
 
+    fn make_presence_event(start: DateTime<FixedOffset>, end: DateTime<FixedOffset>) -> Event {
+        Event {
+            start_datetime: start,
+            end_datetime: end,
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 1.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        }
+    }
+
+    fn make_absence(start: DateTime<FixedOffset>, end: DateTime<FixedOffset>) -> AbsenceEvent {
+        AbsenceEvent {
+            start_datetime: start,
+            end_datetime: end,
+            destination: "United States".to_string(),
+            reason: String::new(),
+        }
+    }
+
     #[test]
     fn strip_end_date_prefix_detects_estimates() {
         let (stripped, estimated) = strip_end_date_prefix("[estimated] YYZ\\;YVR");
@@ -527,6 +617,42 @@ mod tests {
             create_absence_event(&map, &["America/Toronto".to_string()], true).expect("absence");
         assert_eq!(absence.destination, "United States");
         assert_eq!(absence.reason, "reason: work");
+    }
+
+    #[test]
+    fn validate_absence_presence_alignment_accepts_matching_boundaries() {
+        let offset = FixedOffset::east_opt(0).unwrap();
+        let presence_start = offset.with_ymd_and_hms(2024, 1, 1, 9, 0, 0).unwrap();
+        let absence_start = offset.with_ymd_and_hms(2024, 1, 10, 18, 0, 0).unwrap();
+        let absence_end = offset.with_ymd_and_hms(2024, 1, 20, 8, 0, 0).unwrap();
+        let presence_end = offset.with_ymd_and_hms(2024, 1, 30, 17, 0, 0).unwrap();
+        let events = vec![
+            make_presence_event(presence_start, absence_start),
+            make_presence_event(absence_end, presence_end),
+        ];
+        let absences = vec![make_absence(absence_start, absence_end)];
+
+        validate_absence_presence_alignment(&absences, &events).expect("aligned");
+    }
+
+    #[test]
+    fn validate_absence_presence_alignment_reports_missing_boundaries() {
+        let offset = FixedOffset::east_opt(0).unwrap();
+        let presence_start = offset.with_ymd_and_hms(2024, 1, 1, 9, 0, 0).unwrap();
+        let presence_end = offset.with_ymd_and_hms(2024, 1, 5, 17, 0, 0).unwrap();
+        let absence_start = offset.with_ymd_and_hms(2024, 1, 6, 9, 0, 0).unwrap();
+        let absence_end = offset.with_ymd_and_hms(2024, 1, 8, 18, 0, 0).unwrap();
+        let events = vec![make_presence_event(presence_start, presence_end)];
+        let absences = vec![make_absence(absence_start, absence_end)];
+
+        let err = validate_absence_presence_alignment(&absences, &events).expect_err("should fail");
+        match err {
+            PrCheckerError::Date(message) => {
+                assert!(message.contains("Absence start datetime"));
+                assert!(message.contains("Absence end datetime"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
