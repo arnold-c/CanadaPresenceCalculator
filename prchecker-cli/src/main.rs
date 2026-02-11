@@ -14,7 +14,6 @@ use prchecker::models::PRStatus;
 use prchecker::output::{
     create_absence_csv_named, create_time_in_canada_csv, create_time_in_canada_csv_named,
 };
-use prchecker::presence::calculate_start_date;
 
 /// CLI arguments for the PR checker tool.
 #[derive(Parser)]
@@ -364,13 +363,9 @@ fn run_all(
         let current_or_recent_end = find_current_or_most_recent_end_date(&all_calendar_events);
         std::cmp::min(application_date, current_or_recent_end)
     };
-    let citizen_window_start = calculate_start_date(
-        pr_start_date,
-        effective_end_date,
-        citizen_requirement_period_days,
-    );
-    let temp_window_start =
+    let citizen_window_start =
         effective_end_date - chrono::Duration::days(citizen_requirement_period_days - 1);
+    let temp_window_start = citizen_window_start;
     let temp_window_end = pr_start_date - chrono::Duration::days(1);
 
     let mut citizen_events = Vec::new();
@@ -392,9 +387,15 @@ fn run_all(
     )?;
 
     if has_absence_calendar {
+        let first_exit_date = all_calendar_events
+            .iter()
+            .map(|event| event.end_datetime.date_naive())
+            .min()
+            .unwrap_or(citizen_window_start);
+        let absence_window_start = std::cmp::max(citizen_window_start, first_exit_date);
         let rolling_absences = filter_absence_events_by_range(
             &absence_events,
-            citizen_window_start,
+            absence_window_start,
             effective_end_date,
         );
         create_absence_csv_named(
