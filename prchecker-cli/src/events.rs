@@ -73,8 +73,11 @@ pub fn create_events(
             if start_date <= cutoff_date {
                 let end_date = event.end_datetime.date_naive();
                 let adjusted_end = std::cmp::min(end_date, cutoff_date);
-                let adjusted_end_dt =
-                    datetime_at_midnight(adjusted_end, *event.end_datetime.offset());
+                let adjusted_end_dt = if end_date == adjusted_end {
+                    event.end_datetime
+                } else {
+                    datetime_at_end_of_day(adjusted_end, *event.end_datetime.offset())
+                };
                 let mut duration_days = (adjusted_end - start_date).num_days() as f64 + 1.0;
                 if event.pr_status == PRStatus::PrePR {
                     duration_days *= 0.5;
@@ -97,8 +100,13 @@ pub fn create_events(
     Ok(event_list)
 }
 
-fn datetime_at_midnight(date: NaiveDate, offset: FixedOffset) -> DateTime<FixedOffset> {
+fn datetime_at_start_of_day(date: NaiveDate, offset: FixedOffset) -> DateTime<FixedOffset> {
     let naive = NaiveDateTime::new(date, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+    offset.from_local_datetime(&naive).single().unwrap()
+}
+
+fn datetime_at_end_of_day(date: NaiveDate, offset: FixedOffset) -> DateTime<FixedOffset> {
+    let naive = NaiveDateTime::new(date, NaiveTime::from_hms_opt(23, 59, 59).unwrap());
     offset.from_local_datetime(&naive).single().unwrap()
 }
 
@@ -123,9 +131,16 @@ pub fn filter_events_by_range(
 
         let adjusted_start = std::cmp::max(event_start, start_date);
         let adjusted_end = std::cmp::min(event_end, end_date);
-        let adjusted_start_dt =
-            datetime_at_midnight(adjusted_start, *event.start_datetime.offset());
-        let adjusted_end_dt = datetime_at_midnight(adjusted_end, *event.end_datetime.offset());
+        let adjusted_start_dt = if adjusted_start == event_start {
+            event.start_datetime
+        } else {
+            datetime_at_start_of_day(adjusted_start, *event.start_datetime.offset())
+        };
+        let adjusted_end_dt = if adjusted_end == event_end {
+            event.end_datetime
+        } else {
+            datetime_at_end_of_day(adjusted_end, *event.end_datetime.offset())
+        };
         let mut duration_days = (adjusted_end - adjusted_start).num_days() as f64 + 1.0;
         if event.pr_status == PRStatus::PrePR {
             duration_days *= 0.5;
@@ -292,6 +307,7 @@ pub fn find_current_or_most_recent_end_date(events: &[Event]) -> NaiveDate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn event_map(summary: &str, start: &str, end: &str) -> HashMap<String, String> {
         let mut map = HashMap::new();
@@ -322,6 +338,78 @@ mod tests {
     fn ports_parses_entry_and_exit() {
         assert_eq!(ports("YYZ\\;YVR"), ("YYZ".to_string(), "YVR".to_string()));
         assert_eq!(ports("YYZ"), ("YYZ".to_string(), "YYZ".to_string()));
+    }
+
+    #[test]
+    fn filter_events_by_range_preserves_times_when_unclipped() {
+        let offset = FixedOffset::east_opt(-5 * 3600).unwrap();
+        let start = NaiveDate::from_ymd_opt(2024, 2, 12)
+            .unwrap()
+            .and_hms_opt(16, 0, 0)
+            .unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 2, 16)
+            .unwrap()
+            .and_hms_opt(16, 30, 0)
+            .unwrap();
+        let event = Event {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 5.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        };
+
+        let filtered = filter_events_by_range(
+            &[event.clone()],
+            NaiveDate::from_ymd_opt(2024, 2, 12).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 2, 16).unwrap(),
+        );
+
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].start_datetime, event.start_datetime);
+        assert_eq!(filtered[0].end_datetime, event.end_datetime);
+        assert_eq!(filtered[0].duration_days, 5.0);
+    }
+
+    #[test]
+    fn filter_events_by_range_clips_times_to_day_bounds() {
+        let offset = FixedOffset::east_opt(-5 * 3600).unwrap();
+        let start = NaiveDate::from_ymd_opt(2024, 2, 10)
+            .unwrap()
+            .and_hms_opt(16, 0, 0)
+            .unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 2, 20)
+            .unwrap()
+            .and_hms_opt(10, 0, 0)
+            .unwrap();
+        let event = Event {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            duration_days: 11.0,
+            pr_status: PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
+        };
+
+        let range_start = NaiveDate::from_ymd_opt(2024, 2, 12).unwrap();
+        let range_end = NaiveDate::from_ymd_opt(2024, 2, 16).unwrap();
+        let filtered = filter_events_by_range(&[event], range_start, range_end);
+
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(
+            filtered[0].start_datetime,
+            datetime_at_start_of_day(range_start, offset)
+        );
+        assert_eq!(
+            filtered[0].end_datetime,
+            datetime_at_end_of_day(range_end, offset)
+        );
+        assert_eq!(filtered[0].duration_days, 5.0);
     }
 
     #[test]
@@ -403,11 +491,11 @@ mod tests {
         let today = chrono::Local::now().date_naive();
         let offset = FixedOffset::east_opt(0).unwrap();
         let event = Event {
-            start_datetime: datetime_at_midnight(
+            start_datetime: datetime_at_start_of_day(
                 today.checked_sub_days(chrono::Days::new(1)).unwrap(),
                 offset,
             ),
-            end_datetime: datetime_at_midnight(
+            end_datetime: datetime_at_start_of_day(
                 today.checked_add_days(chrono::Days::new(2)).unwrap(),
                 offset,
             ),
@@ -428,11 +516,11 @@ mod tests {
         let past_end = today.checked_sub_days(chrono::Days::new(2)).unwrap();
         let offset = FixedOffset::east_opt(0).unwrap();
         let past_event = Event {
-            start_datetime: datetime_at_midnight(
+            start_datetime: datetime_at_start_of_day(
                 past_end.checked_sub_days(chrono::Days::new(1)).unwrap(),
                 offset,
             ),
-            end_datetime: datetime_at_midnight(past_end, offset),
+            end_datetime: datetime_at_start_of_day(past_end, offset),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
             duration_days: 1.0,
@@ -441,11 +529,11 @@ mod tests {
             end_date_estimated: false,
         };
         let future_event = Event {
-            start_datetime: datetime_at_midnight(
+            start_datetime: datetime_at_start_of_day(
                 today.checked_add_days(chrono::Days::new(1)).unwrap(),
                 offset,
             ),
-            end_datetime: datetime_at_midnight(
+            end_datetime: datetime_at_start_of_day(
                 today.checked_add_days(chrono::Days::new(3)).unwrap(),
                 offset,
             ),
