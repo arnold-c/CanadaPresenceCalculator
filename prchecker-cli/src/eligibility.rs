@@ -44,6 +44,10 @@ pub struct PrCheckOutput {
     pub today_stats: PrCheckStats,
     /// Stats at the last event end date when planning.
     pub last_event_stats: Option<PrCheckStats>,
+    /// Stats at the 5-year mark from PR entry when planning.
+    pub requirement_period_stats: Option<PrCheckStats>,
+    /// 5-year mark date from PR entry when planning.
+    pub requirement_period_date: Option<NaiveDate>,
     /// End date of the last event.
     pub last_event_end_date: NaiveDate,
     /// Whether the last end date is estimated.
@@ -216,6 +220,17 @@ pub fn check_pr_time_requirement(
     } else {
         None
     };
+    let requirement_period_date = pr_start_date + Duration::days(requirement_time_period - 1);
+    let requirement_period_stats = if planning_mode && today < requirement_period_date {
+        Some(stats_on_date(requirement_period_date))
+    } else {
+        None
+    };
+    let requirement_period_date = if requirement_period_stats.is_some() {
+        Some(requirement_period_date)
+    } else {
+        None
+    };
 
     let output = PrCheckOutput {
         min_required_days: min_required_time,
@@ -224,6 +239,8 @@ pub fn check_pr_time_requirement(
         window_start_date,
         today_stats,
         last_event_stats,
+        requirement_period_stats,
+        requirement_period_date,
         last_event_end_date,
         last_event_end_estimated,
         planning_mode,
@@ -277,6 +294,28 @@ fn print_pr_output(output: &PrCheckOutput) {
         println!(
             "\t- on {}{}: {} {} {}",
             output.last_event_end_date, label, stats.icon, stats.meets, stats.icon
+        );
+        println!(
+            "\t\t- {} of {} days ({}%)",
+            stats.days, stats.total_days, stats.pct
+        );
+        println!(
+            "\t\t- required {} days ({}%)",
+            output.min_required_days, output.min_required_time_pct
+        );
+        println!(
+            "\t\t- window start {} ({})",
+            stats.start_date, stats.start_label
+        );
+    }
+
+    if let (Some(stats), Some(check_date)) = (
+        &output.requirement_period_stats,
+        output.requirement_period_date,
+    ) {
+        println!(
+            "\t- on {} ({}-day mark): {} {} {}",
+            check_date, output.requirement_period_days, stats.icon, stats.meets, stats.icon
         );
         println!(
             "\t\t- {} of {} days ({}%)",
