@@ -666,6 +666,10 @@ pub fn check_citizenship_application_date(
     if application_date >= earliest_application_date {
         return Ok(());
     }
+    // print!(PrCheckerError::Date(format!(
+    //     "Application date {} is before the earliest eligible application date of {}",
+    //     application_date, earliest_application_date
+    // )));
     Err(PrCheckerError::Date(format!(
         "Application date {} is before the earliest eligible application date of {}",
         application_date, earliest_application_date
@@ -686,7 +690,8 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: status,
             notes: String::new(),
             end_date_estimated: false,

@@ -103,16 +103,15 @@ pub fn create_events(
                 } else {
                     datetime_at_end_of_day(adjusted_end, *event.end_datetime.offset())
                 };
-                let mut duration_days = (adjusted_end - start_date).num_days() as f64 + 1.0;
-                if event.pr_status == PRStatus::PrePR {
-                    duration_days *= 0.5;
-                }
+                let total_days = event_total_days(event);
+                let eligible_days = event_eligible_days(total_days, pr_status);
                 present_events.push(Event {
                     start_datetime: event.start_datetime,
                     end_datetime: adjusted_end_dt,
                     entry_port: event.entry_port.clone(),
                     exit_port: event.exit_port.clone(),
-                    duration_days,
+                    total_days,
+                    eligible_days,
                     pr_status: event.pr_status,
                     notes: event.notes.clone(),
                     end_date_estimated: event.end_date_estimated,
@@ -166,17 +165,16 @@ pub fn filter_events_by_range(
         } else {
             datetime_at_end_of_day(adjusted_end, *event.end_datetime.offset())
         };
-        let mut duration_days = (adjusted_end - adjusted_start).num_days() as f64 + 1.0;
-        if event.pr_status == PRStatus::PrePR {
-            duration_days *= 0.5;
-        }
+        let total_days = event_total_days_from_dt(adjusted_start_dt, adjusted_end_dt);
+        let eligible_days = event_eligible_days(total_days, event.pr_status);
 
         filtered.push(Event {
             start_datetime: adjusted_start_dt,
             end_datetime: adjusted_end_dt,
             entry_port: event.entry_port.clone(),
             exit_port: event.exit_port.clone(),
-            duration_days,
+            total_days,
+            eligible_days,
             pr_status: event.pr_status,
             notes: event.notes.clone(),
             end_date_estimated: event.end_date_estimated,
@@ -243,10 +241,14 @@ pub fn create_event(
     let (entry_port, exit_port) = ports(&summary);
     let start_dt = get_datetime(event, "start", acceptable_timezones, timezone_strict)?;
     let end_dt = get_datetime(event, "end", acceptable_timezones, timezone_strict)?;
-    let mut duration_days = (end_dt.date_naive() - start_dt.date_naive()).num_days() as f64 + 1.0;
-    if pr_status == PRStatus::PrePR {
-        duration_days *= 0.5;
-    }
+    let total_days = event_total_days_from_dt(start_dt, end_dt);
+    let eligible_days = event_eligible_days(total_days, pr_status);
+    // let total_days = (end_dt.date_naive() - start_dt.date_naive()).num_days() as i64 + 1;
+    // let eligible_days = if pr_status == PRStatus::PrePR {
+    //     total_days * 0.5
+    // } else {
+    //     total_days as f64
+    // };
     let notes = event_notes(event);
 
     Ok(Event {
@@ -254,7 +256,8 @@ pub fn create_event(
         end_datetime: end_dt,
         entry_port,
         exit_port,
-        duration_days,
+        total_days,
+        eligible_days,
         pr_status,
         notes,
         end_date_estimated,
@@ -315,7 +318,7 @@ pub fn validate_absence_presence_alignment(
     }
 
     let normalized_description = |value: &str| {
-        let sanitized = value.replace('\n', " ").replace('\r', " ");
+        let sanitized = value.replace(['\n', '\r'], " ");
         let trimmed = sanitized.trim();
         if trimmed.is_empty() {
             "unknown".to_string()
@@ -376,6 +379,8 @@ pub fn validate_absence_presence_alignment(
 }
 
 /// Parse a DTSTART/DTEND datetime with timezone validation.
+///
+/// Return a datetime object that has a fixed offset from UTC.
 fn get_datetime(
     event: &HashMap<String, String>,
     kind: &str,
@@ -492,6 +497,23 @@ pub fn find_current_or_most_recent_end_date(events: &[Event]) -> NaiveDate {
     today
 }
 
+fn event_total_days_from_dt(start_dt: DateTime<FixedOffset>, end_dt: DateTime<FixedOffset>) -> i64 {
+    (end_dt.date_naive() - start_dt.date_naive()).num_days() + 1
+}
+
+fn event_total_days(event: &Event) -> i64 {
+    let start_date = event.start_datetime.date_naive();
+    let end_date = event.end_datetime.date_naive();
+    (end_date - start_date).num_days() + 1
+}
+
+fn event_eligible_days(total_days: i64, pr_status: PRStatus) -> f64 {
+    match pr_status {
+        PRStatus::PrePR => total_days as f64 * 0.5,
+        PRStatus::PostPR => total_days as f64,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,7 +536,8 @@ mod tests {
             end_datetime: end,
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,
@@ -566,7 +589,8 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 5.0,
+            total_days: 5,
+            eligible_days: 5.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,
@@ -581,7 +605,7 @@ mod tests {
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].start_datetime, event.start_datetime);
         assert_eq!(filtered[0].end_datetime, event.end_datetime);
-        assert_eq!(filtered[0].duration_days, 5.0);
+        assert_eq!(filtered[0].eligible_days, 5.0);
     }
 
     #[test]
@@ -600,7 +624,8 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 11.0,
+            total_days: 11,
+            eligible_days: 11.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,
@@ -619,7 +644,7 @@ mod tests {
             filtered[0].end_datetime,
             datetime_at_end_of_day(range_end, offset)
         );
-        assert_eq!(filtered[0].duration_days, 5.0);
+        assert_eq!(filtered[0].eligible_days, 5.0);
     }
 
     #[test]
@@ -635,7 +660,7 @@ mod tests {
         .expect("event");
         assert_eq!(event.entry_port, "YYZ");
         assert_eq!(event.exit_port, "YVR");
-        assert_eq!(event.duration_days, 1.5);
+        assert_eq!(event.eligible_days, 1.5);
         assert_eq!(event.notes, "notes");
     }
 
@@ -757,7 +782,8 @@ mod tests {
             ),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: true,
@@ -779,7 +805,8 @@ mod tests {
             end_datetime: datetime_at_start_of_day(past_end, offset),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,
@@ -795,7 +822,8 @@ mod tests {
             ),
             entry_port: "YYZ".to_string(),
             exit_port: "YYZ".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,

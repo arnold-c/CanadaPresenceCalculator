@@ -22,8 +22,10 @@ pub struct Event {
     pub entry_port: String,
     /// Exit port description.
     pub exit_port: String,
-    /// Duration in days (weighted for PrePR).
-    pub duration_days: f64,
+    /// Duration in days
+    pub total_days: i64,
+    /// Duration in days eligible for citizenship (weighted for PrePR).
+    pub eligible_days: f64,
     /// PR status during the event.
     pub pr_status: PRStatus,
     /// Event notes from calendar.
@@ -84,13 +86,15 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YVR".to_string(),
-            duration_days: 2.0,
+            total_days: 2,
+            eligible_days: 2.0,
             pr_status: PRStatus::PostPR,
             notes: "note".to_string(),
             end_date_estimated: false,
         };
         let json = serde_json::to_string(&event).expect("serialize");
         assert!(json.contains("entry_port"));
-        assert!(json.contains("duration_days"));
+        assert!(json.contains("total_days"));
+        assert!(json.contains("eligible_days"));
     }
 }

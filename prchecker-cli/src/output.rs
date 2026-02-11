@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 
+use chrono::{Duration, NaiveDate};
+
 use crate::errors::Result;
 use crate::models::{AbsenceEvent, Event};
 
@@ -33,21 +35,25 @@ pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &s
     writer.write_record([
         "start_datetime",
         "end_datetime",
+        "total_days",
+        "citizenship_eligible_days",
         "entry_port",
         "exit_port",
-        "duration_days",
         "pr_status",
         "notes",
         "end_date_estimated",
     ])?;
 
     for event in events {
+        // let total_days = event_total_days(event);
+        // let eligible_days = event_eligible_days(total_days, event.pr_status);
         writer.write_record([
             event.start_datetime.to_rfc3339(),
             event.end_datetime.to_rfc3339(),
             event.entry_port.clone(),
             event.exit_port.clone(),
-            event.duration_days.to_string(),
+            event.total_days.to_string(),
+            event.eligible_days.to_string(),
             format!("{:?}", event.pr_status),
             event.notes.clone(),
             event.end_date_estimated.to_string(),
@@ -63,17 +69,26 @@ pub fn create_absence_csv_named(
     absences: &[AbsenceEvent],
     dir: &str,
     filename: &str,
+    pr_date: Option<NaiveDate>,
 ) -> Result<()> {
     ensure_outdir(dir)?;
     let file_path = Path::new(dir).join(filename);
     let mut writer = csv::Writer::from_path(file_path)?;
 
-    writer.write_record(["start_datetime", "end_datetime", "destination", "reason"])?;
+    writer.write_record([
+        "start_datetime",
+        "end_datetime",
+        "absent_days",
+        "destination",
+        "reason",
+    ])?;
 
     for absence in absences {
+        let absent_days = absence_full_days(absence, pr_date);
         writer.write_record([
             absence.start_datetime.to_rfc3339(),
             absence.end_datetime.to_rfc3339(),
+            absent_days.to_string(),
             absence.destination.clone(),
             absence.reason.clone(),
         ])?;
@@ -113,7 +128,8 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             entry_port: "YYZ".to_string(),
             exit_port: "YVR".to_string(),
-            duration_days: 1.0,
+            total_days: 1,
+            eligible_days: 1.0,
             pr_status: crate::models::PRStatus::PostPR,
             notes: String::new(),
             end_date_estimated: false,
@@ -170,7 +186,8 @@ mod tests {
     #[test]
     fn create_absence_csv_writes_file() {
         let dir = temp_dir();
-        create_absence_csv_named(&[sample_absence()], &dir, "absences.csv").expect("write csv");
+        create_absence_csv_named(&[sample_absence()], &dir, "absences.csv", None)
+            .expect("write csv");
         let file_path = Path::new(&dir).join("absences.csv");
         let contents = fs::read_to_string(&file_path).expect("read csv");
         assert!(contents
@@ -179,5 +196,28 @@ mod tests {
             .unwrap_or_default()
             .contains("destination"));
         fs::remove_dir_all(&dir).ok();
+    }
+}
+
+fn absence_full_days(absence: &AbsenceEvent, pr_date: Option<NaiveDate>) -> i64 {
+    let start_date = absence.start_datetime.date_naive();
+    let end_date = absence.end_datetime.date_naive();
+    if end_date <= start_date + Duration::days(1) {
+        return 0;
+    }
+
+    let mut effective_start = start_date + Duration::days(1);
+    let effective_end = end_date - Duration::days(1);
+
+    if let Some(pr_date) = pr_date {
+        if pr_date > effective_start {
+            effective_start = pr_date;
+        }
+    }
+
+    if effective_end < effective_start {
+        0
+    } else {
+        (effective_end - effective_start).num_days() + 1
     }
 }

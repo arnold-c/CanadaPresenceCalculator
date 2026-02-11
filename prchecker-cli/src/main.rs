@@ -270,8 +270,14 @@ fn run_all(
         "time-in-canada-all.csv",
     )?;
 
+    let pr_start_date = get_pr_date(&all_pr_events)?;
     if has_absence_calendar {
-        create_absence_csv_named(&absence_events, &config.outputs.csv_dir, "absences-all.csv")?;
+        create_absence_csv_named(
+            &absence_events,
+            &config.outputs.csv_dir,
+            "absences-all.csv",
+            Some(pr_start_date),
+        )?;
     }
 
     let pr_min_required_days = pr_min_required_days.unwrap_or(config.pr.min_required_days);
@@ -312,7 +318,6 @@ fn run_all(
         let today = chrono::Local::now().date_naive();
         std::cmp::min(today, pr_output.last_event_end_date)
     };
-    let pr_start_date = get_pr_date(&all_pr_events)?;
     let pr_window_start = std::cmp::max(
         pr_start_date,
         pr_end_date - chrono::Duration::days(pr_requirement_period_days - 1),
@@ -385,6 +390,7 @@ fn run_all(
             &rolling_absences,
             &config.outputs.csv_dir,
             "absences-citizenship-rolling.csv",
+            Some(pr_start_date),
         )?;
     }
 
@@ -551,7 +557,8 @@ fn run_csv(config: &Config, filter_to_present: Option<bool>, out: Option<String>
             &config.options.acceptable_timezones,
             config.options.timezone_strict,
         )?;
-        create_absence_csv_named(&absences, &dir, "absences-all.csv")?;
+        let pr_date = get_pr_date(&pr_events_present).ok();
+        create_absence_csv_named(&absences, &dir, "absences-all.csv", pr_date)?;
     }
     Ok(())
 }
