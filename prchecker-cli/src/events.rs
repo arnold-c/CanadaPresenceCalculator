@@ -359,18 +359,22 @@ fn get_datetime(
     timezone_strict: bool,
 ) -> Result<DateTime<FixedOffset>> {
     let key_string = format!("DT{}", kind.to_uppercase());
+    let summary = event
+        .get("SUMMARY")
+        .map(String::as_str)
+        .unwrap_or("unknown");
 
     for (key, value) in event {
         if key.contains(&format!("{key_string};VALUE=DATE")) {
             return Err(PrCheckerError::Date(format!(
-                "Event {kind} date is not a datetime\nCheck event: {key}: {value}"
+                "Event ({summary} - {value}) {kind} date is not a datetime\nCheck event: {key}: {value}"
             )));
         }
         if key.contains(&format!("{key_string};TZID")) {
             let tz = key.split('=').nth(1).unwrap_or("");
             if timezone_strict && !acceptable_timezones.iter().any(|t| t == tz) {
                 return Err(PrCheckerError::Date(format!(
-                    "Event {kind} date does not use an acceptable timezone: {tz}"
+                    "Event ({summary} - {value}) {kind} date does not use an acceptable timezone: {tz}"
                 )));
             }
             let parsed = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S")
@@ -383,12 +387,12 @@ fn get_datetime(
                 LocalResult::Single(dt) => dt,
                 LocalResult::Ambiguous(_, _) => {
                     return Err(PrCheckerError::Date(format!(
-                        "Event {kind} date is ambiguous in timezone: {tz}"
+                        "Event ({summary} - {value}) {kind} date is ambiguous in timezone: {tz}"
                     )))
                 }
                 LocalResult::None => {
                     return Err(PrCheckerError::Date(format!(
-                        "Event {kind} date is not valid in timezone: {tz}"
+                        "Event ({summary} - {value}) {kind} date is not valid in timezone: {tz}"
                     )))
                 }
             };
@@ -396,7 +400,9 @@ fn get_datetime(
         }
     }
 
-    Err(PrCheckerError::Date(format!("Event {kind} date not found")))
+    Err(PrCheckerError::Date(format!(
+        "Event ({summary}) {kind} date not found"
+    )))
 }
 
 /// Parse entry and exit ports from a summary field.
