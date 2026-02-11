@@ -78,6 +78,8 @@ pub struct CitizenshipStats {
     pub total_days: f64,
     /// PR days present.
     pub pr_days: i64,
+    /// PR days absent within the window.
+    pub pr_absence_days: i64,
     /// Temporary resident days present.
     pub temp_days: i64,
     /// Temporary days counted after weighting.
@@ -389,13 +391,14 @@ fn print_citizenship_output(
         stats.temp_window_start_date, stats.temp_window_end_date
     );
     println!(
-        "\t- as a PR for {} out of {} days ({}%)",
-        stats.pr_days, stats.pr_total_days, stats.pr_days_pct
+        "\t- as a PR for {} total days - {} absences = {} eligible days toward citizenship count",
+        stats.pr_total_days, stats.pr_absence_days, stats.pr_days
     );
     println!(
         "\t  window: {} ({}) to {} (application date)",
         stats.window_start_date, stats.window_start_label, application_date
     );
+    println!("\t  eligibility percent: {}%", stats.pr_days_pct);
     println!("\nThis totals {:.1} days in Canada", stats.total_days);
     println!(
         "Needed at least {} days out of {} days ({}%)",
@@ -457,6 +460,7 @@ pub fn citizenship_stats_on_date(
     )?;
 
     let pr_total_days = details.filtered_pr_list.len() as i64;
+    let pr_absence_days = pr_total_days - details.pr_days;
     let pr_days_pct = if pr_total_days > 0 {
         format!(
             "{:.1}",
@@ -477,6 +481,7 @@ pub fn citizenship_stats_on_date(
         meets: meets_criteria,
         total_days: details.total_days,
         pr_days: details.pr_days,
+        pr_absence_days,
         temp_days: details.temp_days,
         temp_days_counted: details.temp_days_counted,
         pr_total_days,
