@@ -6,7 +6,7 @@ use crate::events::find_current_or_most_recent_end_date;
 use crate::forecast::{forecast_eligible_date, ForecastResult};
 use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 use crate::presence::{
-    calculate_start_date, create_presence_list_with_absences, filter_presence_list_by_end_date,
+    absence_dates, calculate_start_date, create_presence_list_with_absences,
     filter_presence_list_by_range,
 };
 
@@ -535,11 +535,21 @@ pub fn calculate_days_at_date(
         std::cmp::min(check_date, current_or_recent_end)
     };
 
-    let filtered_pr_list = filter_presence_list_by_end_date(
-        &create_presence_list_with_absences(pr_events, absences),
-        effective_end_date,
-        requirement_time_period,
-    );
+    let window_start_date =
+        calculate_start_date(pr_date, effective_end_date, requirement_time_period);
+    let absence_days = absence_dates(absences);
+    let mut filtered_pr_list = Vec::new();
+    if window_start_date <= effective_end_date {
+        let mut current = window_start_date;
+        while current <= effective_end_date {
+            filtered_pr_list.push(DailyPresence {
+                date: current,
+                presence: !absence_days.contains(&current),
+                pr_status: PRStatus::PostPR,
+            });
+            current += Duration::days(1);
+        }
+    }
 
     let (filtered_temp_list, temp_days_in_canada) = if !temp_events.is_empty() {
         let temp_list = create_presence_list_with_absences(temp_events, absences);
@@ -626,6 +636,18 @@ mod tests {
             pr_status: status,
             notes: String::new(),
             end_date_estimated: false,
+        }
+    }
+
+    fn make_absence(start: NaiveDate, end: NaiveDate) -> AbsenceEvent {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
+        AbsenceEvent {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            destination: "United States".to_string(),
+            reason: "work".to_string(),
         }
     }
 
@@ -726,6 +748,31 @@ mod tests {
             details.filtered_pr_list.last().expect("last").date,
             NaiveDate::from_ymd_opt(2024, 1, 10).unwrap()
         );
+    }
+
+    #[test]
+    fn calculate_days_at_date_counts_pr_absences() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let absences = vec![make_absence(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 4).unwrap(),
+        )];
+        let details = calculate_days_at_date(
+            &pr_events,
+            &[],
+            &absences,
+            NaiveDate::from_ymd_opt(2024, 1, 4).unwrap(),
+            10,
+            365,
+            true,
+        )
+        .expect("details");
+        assert_eq!(details.pr_days, 2);
+        assert_eq!(details.filtered_pr_list.len(), 4);
     }
 
     #[test]
