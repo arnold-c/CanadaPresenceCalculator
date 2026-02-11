@@ -44,7 +44,12 @@ The CLI loads `prchecker.toml` from the repository root by default. Use
 
 Required fields:
 - `calendars.pr_url` and `calendars.visit_url` must be HTTPS URLs to iCal files.
-- `citizenship.application_date` is required for citizenship checks.
+
+Citizenship date behavior:
+- `citizenship.application_date` can be omitted or left blank (`""`) to use
+  today's local date at runtime.
+- You can still override it with CLI flags like
+  `--application-date 2027-01-01`.
 
 Optional fields:
 - `calendars.absence_url` for an absence calendar.

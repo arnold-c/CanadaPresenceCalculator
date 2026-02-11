@@ -211,6 +211,19 @@ fn parse_date(value: &str) -> Result<chrono::NaiveDate> {
         .map_err(|err| PrCheckerError::Date(err.to_string()))
 }
 
+/// Resolve application date from CLI/config, defaulting blank to today.
+fn resolve_application_date(
+    cli_date: Option<String>,
+    config_date: Option<String>,
+) -> Result<chrono::NaiveDate> {
+    let value = cli_date.or(config_date).unwrap_or_default();
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(chrono::Local::now().date_naive());
+    }
+    parse_date(trimmed)
+}
+
 /// Run PR and citizenship checks with shared config.
 fn run_all(
     config: &Config,
@@ -289,12 +302,10 @@ fn run_all(
         citizen_requirement_period_days.unwrap_or(config.citizenship.requirement_period_days);
     let max_temp_days = max_temp_days.unwrap_or(config.citizenship.max_temp_days);
 
-    let application_date = citizenship_application_date
-        .or_else(|| config.citizenship.application_date.clone())
-        .ok_or_else(|| {
-            PrCheckerError::Config("Citizenship application date is required".to_string())
-        })?;
-    let application_date = parse_date(&application_date)?;
+    let application_date = resolve_application_date(
+        citizenship_application_date,
+        config.citizenship.application_date.clone(),
+    )?;
 
     let print_results = matches!(config.outputs.format, OutputFormat::Text);
 
@@ -483,12 +494,10 @@ fn run_citizenship_check(
         requirement_period_days.unwrap_or(config.citizenship.requirement_period_days);
     let max_temp_days = max_temp_days.unwrap_or(config.citizenship.max_temp_days);
 
-    let application_date = application_date
-        .or_else(|| config.citizenship.application_date.clone())
-        .ok_or_else(|| {
-            PrCheckerError::Config("Citizenship application date is required".to_string())
-        })?;
-    let application_date = parse_date(&application_date)?;
+    let application_date = resolve_application_date(
+        application_date,
+        config.citizenship.application_date.clone(),
+    )?;
 
     let all_pr_events = create_time_in_canada_events(
         &config.calendars.pr_url,
@@ -593,6 +602,34 @@ mod tests {
             PrCheckerError::Date(message) => assert!(!message.is_empty()),
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn resolve_application_date_uses_today_when_missing() {
+        let today = chrono::Local::now().date_naive();
+        let resolved = resolve_application_date(None, None).expect("date");
+        assert_eq!(resolved, today);
+    }
+
+    #[test]
+    fn resolve_application_date_uses_today_when_blank() {
+        let today = chrono::Local::now().date_naive();
+        let resolved =
+            resolve_application_date(Some("   ".to_string()), Some("".to_string())).expect("date");
+        assert_eq!(resolved, today);
+    }
+
+    #[test]
+    fn resolve_application_date_prefers_cli_date() {
+        let resolved = resolve_application_date(
+            Some("2024-03-04".to_string()),
+            Some("2024-01-02".to_string()),
+        )
+        .expect("date");
+        assert_eq!(
+            resolved,
+            chrono::NaiveDate::from_ymd_opt(2024, 3, 4).unwrap()
+        );
     }
 
     #[test]

@@ -5,10 +5,13 @@ absence_url = "https://example.com/absence-calendar.ics"
 
 [options]
 acceptable_timezones = [
-  "America/New_York",
-  "America/Toronto",
-  "America/Vancouver",
-  "America/Edmonton",
+	"America/St_Johns",
+	"America/Halifax",
+	"America/Toronto",
+	"America/Winnipeg",
+	"America/Regina",
+	"America/Edmonton",
+	"America/Vancouver",
 ]
 planning_mode = true
 timezone_strict = true
@@ -21,7 +24,6 @@ requirement_period_days = 1825
 min_required_days = 1095
 requirement_period_days = 1825
 max_temp_days = 365
-application_date = "2027-01-01"
 
 [outputs]
 csv_dir = "out"
