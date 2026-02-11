@@ -8,7 +8,7 @@ use regex::Regex;
 
 use crate::calendar::{get_cal, split_events};
 use crate::errors::{PrCheckerError, Result};
-use crate::models::{Event, PRStatus};
+use crate::models::{AbsenceEvent, Event, PRStatus};
 
 /// Prefixes that signal estimated end dates in summaries.
 const PREFIX_OPTIONS: &str = "est|estimate|estimated|temp|temporary|tmp";
@@ -49,6 +49,31 @@ pub fn create_time_in_canada_events(
         filter_to_present,
         timezone_strict,
     )
+}
+
+/// Fetch calendar events and normalize them into AbsenceEvent records.
+pub fn create_absence_events(
+    url: &str,
+    acceptable_timezones: &[String],
+    timezone_strict: bool,
+) -> Result<Vec<AbsenceEvent>> {
+    let body = get_cal(url)?;
+    let events = split_events(&body)?;
+    create_absence_events_from_maps(&events, acceptable_timezones, timezone_strict)
+}
+
+/// Convert raw calendar maps into typed AbsenceEvent entries.
+pub fn create_absence_events_from_maps(
+    events: &[HashMap<String, String>],
+    acceptable_timezones: &[String],
+    timezone_strict: bool,
+) -> Result<Vec<AbsenceEvent>> {
+    let mut event_list = Vec::new();
+    for event in events {
+        let evt = create_absence_event(event, acceptable_timezones, timezone_strict)?;
+        event_list.push(evt);
+    }
+    Ok(event_list)
 }
 
 /// Convert raw calendar maps into typed Event entries.
@@ -161,6 +186,49 @@ pub fn filter_events_by_range(
     filtered
 }
 
+/// Clip absence events to a date range.
+pub fn filter_absence_events_by_range(
+    events: &[AbsenceEvent],
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+) -> Vec<AbsenceEvent> {
+    if start_date > end_date {
+        return Vec::new();
+    }
+
+    let mut filtered = Vec::new();
+    for event in events {
+        let event_start = event.start_datetime.date_naive();
+        let event_end = event.end_datetime.date_naive();
+
+        if event_end < start_date || event_start > end_date {
+            continue;
+        }
+
+        let adjusted_start = std::cmp::max(event_start, start_date);
+        let adjusted_end = std::cmp::min(event_end, end_date);
+        let adjusted_start_dt = if adjusted_start == event_start {
+            event.start_datetime
+        } else {
+            datetime_at_start_of_day(adjusted_start, *event.start_datetime.offset())
+        };
+        let adjusted_end_dt = if adjusted_end == event_end {
+            event.end_datetime
+        } else {
+            datetime_at_end_of_day(adjusted_end, *event.end_datetime.offset())
+        };
+
+        filtered.push(AbsenceEvent {
+            start_datetime: adjusted_start_dt,
+            end_datetime: adjusted_end_dt,
+            destination: event.destination.clone(),
+            reason: event.reason.clone(),
+        });
+    }
+
+    filtered
+}
+
 /// Convert a raw calendar map into a single Event.
 pub fn create_event(
     event: &HashMap<String, String>,
@@ -190,6 +258,28 @@ pub fn create_event(
         pr_status,
         notes,
         end_date_estimated,
+    })
+}
+
+/// Convert a raw calendar map into a single AbsenceEvent.
+pub fn create_absence_event(
+    event: &HashMap<String, String>,
+    acceptable_timezones: &[String],
+    timezone_strict: bool,
+) -> Result<AbsenceEvent> {
+    let summary_raw = event
+        .get("SUMMARY")
+        .ok_or_else(|| PrCheckerError::Parse("Missing SUMMARY".to_string()))?;
+    let destination = summary_raw.trim().to_string();
+    let start_dt = get_datetime(event, "start", acceptable_timezones, timezone_strict)?;
+    let end_dt = get_datetime(event, "end", acceptable_timezones, timezone_strict)?;
+    let reason = event_notes(event);
+
+    Ok(AbsenceEvent {
+        start_datetime: start_dt,
+        end_datetime: end_dt,
+        destination,
+        reason,
     })
 }
 
@@ -427,6 +517,16 @@ mod tests {
         assert_eq!(event.exit_port, "YVR");
         assert_eq!(event.duration_days, 1.5);
         assert_eq!(event.notes, "notes");
+    }
+
+    #[test]
+    fn create_absence_event_parses_destination_and_reason() {
+        let mut map = event_map("United States", "20240101T000000", "20240102T000000");
+        map.insert("DESCRIPTION".to_string(), "reason: work".to_string());
+        let absence =
+            create_absence_event(&map, &["America/Toronto".to_string()], true).expect("absence");
+        assert_eq!(absence.destination, "United States");
+        assert_eq!(absence.reason, "reason: work");
     }
 
     #[test]

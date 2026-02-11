@@ -1,6 +1,7 @@
 [calendars]
 pr_url = "https://example.com/pr-calendar.ics"
 visit_url = "https://example.com/visit-calendar.ics"
+absence_url = "https://example.com/absence-calendar.ics"
 
 [options]
 acceptable_timezones = [

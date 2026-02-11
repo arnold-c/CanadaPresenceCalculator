@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Duration, NaiveDate};
 
 use crate::events::find_current_or_most_recent_end_date;
-use crate::models::{DailyPresence, Event, PRStatus};
+use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 
 /// Expand events into a de-duplicated daily presence list.
 ///
@@ -31,6 +31,59 @@ pub fn create_presence_list(events: &[Event]) -> Vec<DailyPresence> {
     let mut seen = HashSet::new();
     presence_list.retain(|presence| seen.insert(presence.date));
     presence_list
+}
+
+/// Expand absence events into a set of full-day absences.
+///
+/// Absence days are counted as dates strictly between exit and re-entry.
+pub fn absence_dates(absences: &[AbsenceEvent]) -> HashSet<NaiveDate> {
+    let mut dates = HashSet::new();
+
+    for absence in absences {
+        let start_date = absence.start_datetime.date_naive();
+        let end_date = absence.end_datetime.date_naive();
+        if end_date <= start_date + Duration::days(1) {
+            continue;
+        }
+        let mut current = start_date + Duration::days(1);
+        let last = end_date - Duration::days(1);
+        while current <= last {
+            dates.insert(current);
+            current += Duration::days(1);
+        }
+    }
+
+    dates
+}
+
+/// Apply absences to a daily presence list by masking presence days.
+pub fn apply_absences_to_presence_list(
+    presence_list: &[DailyPresence],
+    absence_dates: &HashSet<NaiveDate>,
+) -> Vec<DailyPresence> {
+    if absence_dates.is_empty() {
+        return presence_list.to_vec();
+    }
+
+    let mut masked = Vec::with_capacity(presence_list.len());
+    for presence in presence_list {
+        let mut entry = presence.clone();
+        if absence_dates.contains(&entry.date) {
+            entry.presence = false;
+        }
+        masked.push(entry);
+    }
+    masked
+}
+
+/// Create a presence list and mask full-day absences.
+pub fn create_presence_list_with_absences(
+    events: &[Event],
+    absences: &[AbsenceEvent],
+) -> Vec<DailyPresence> {
+    let presence_list = create_presence_list(events);
+    let absence_days = absence_dates(absences);
+    apply_absences_to_presence_list(&presence_list, &absence_days)
 }
 
 /// Filter presence list based on planning mode and window size.
@@ -155,6 +208,18 @@ mod tests {
         }
     }
 
+    fn make_absence(start: NaiveDate, end: NaiveDate) -> AbsenceEvent {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
+        AbsenceEvent {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            destination: "United States".to_string(),
+            reason: "work".to_string(),
+        }
+    }
+
     #[test]
     fn create_presence_list_deduplicates_overlaps() {
         let event1 = make_event(
@@ -185,6 +250,43 @@ mod tests {
         );
         assert_eq!(filtered.len(), 3);
         assert!(!filtered[2].presence);
+    }
+
+    #[test]
+    fn absence_dates_excludes_exit_and_entry_days() {
+        let absence = make_absence(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+        );
+        let dates = absence_dates(&[absence]);
+        assert!(dates.is_empty());
+
+        let absence = make_absence(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 3).unwrap(),
+        );
+        let dates = absence_dates(&[absence]);
+        assert_eq!(dates.len(), 1);
+        assert!(dates.contains(&NaiveDate::from_ymd_opt(2024, 1, 2).unwrap()));
+    }
+
+    #[test]
+    fn apply_absences_to_presence_list_masks_days() {
+        let event = make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 3).unwrap(),
+        );
+        let absence = make_absence(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 3).unwrap(),
+        );
+        let presence_list = create_presence_list(&[event]);
+        let masked = apply_absences_to_presence_list(&presence_list, &absence_dates(&[absence]));
+        let day = masked
+            .iter()
+            .find(|presence| presence.date == NaiveDate::from_ymd_opt(2024, 1, 2).unwrap())
+            .expect("day");
+        assert!(!day.presence);
     }
 
     #[test]

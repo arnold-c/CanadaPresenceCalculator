@@ -46,6 +46,9 @@ pub struct Calendars {
     pub pr_url: String,
     /// Calendar URL for temporary visits.
     pub visit_url: String,
+    /// Optional calendar URL for absences.
+    #[serde(default)]
+    pub absence_url: Option<String>,
 }
 
 /// Behavioral options that affect event parsing and filtering.
@@ -191,8 +194,8 @@ impl Config {
     /// Load config from a TOML file path.
     pub fn from_path(path: &Path) -> Result<Self> {
         let contents = std::fs::read_to_string(path)?;
-        let config: Config = toml::from_str(&contents)
-            .map_err(|err| PrCheckerError::Config(err.to_string()))?;
+        let config: Config =
+            toml::from_str(&contents).map_err(|err| PrCheckerError::Config(err.to_string()))?;
         Ok(config)
     }
 }
@@ -262,6 +265,7 @@ format = "json"
         let config = Config::from_path(&path).expect("config parsed");
         assert_eq!(config.calendars.pr_url, "https://example.com/pr.ics");
         assert_eq!(config.calendars.visit_url, "https://example.com/visit.ics");
+        assert!(config.calendars.absence_url.is_none());
         assert!(matches!(config.outputs.format, OutputFormat::Json));
         assert_eq!(config.outputs.csv_dir, "out");
         assert!(config.citizenship.application_date.is_none());

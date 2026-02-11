@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::errors::Result;
-use crate::models::Event;
+use crate::models::{AbsenceEvent, Event};
 
 /// Build a path under the default output directory.
 pub fn outdir<P: AsRef<Path>>(paths: &[P]) -> String {
@@ -58,6 +58,31 @@ pub fn create_time_in_canada_csv_named(events: &[Event], dir: &str, filename: &s
     Ok(())
 }
 
+/// Write absence events to a named CSV file.
+pub fn create_absence_csv_named(
+    absences: &[AbsenceEvent],
+    dir: &str,
+    filename: &str,
+) -> Result<()> {
+    ensure_outdir(dir)?;
+    let file_path = Path::new(dir).join(filename);
+    let mut writer = csv::Writer::from_path(file_path)?;
+
+    writer.write_record(["start_datetime", "end_datetime", "destination", "reason"])?;
+
+    for absence in absences {
+        writer.write_record([
+            absence.start_datetime.to_rfc3339(),
+            absence.end_datetime.to_rfc3339(),
+            absence.destination.clone(),
+            absence.reason.clone(),
+        ])?;
+    }
+
+    writer.flush()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +120,24 @@ mod tests {
         }
     }
 
+    fn sample_absence() -> AbsenceEvent {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let end = chrono::NaiveDate::from_ymd_opt(2024, 1, 2)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        AbsenceEvent {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            destination: "United States".to_string(),
+            reason: "work".to_string(),
+        }
+    }
+
     #[test]
     fn outdir_builds_subpath() {
         let path = outdir(&["reports", "daily.csv"]);
@@ -121,6 +164,20 @@ mod tests {
             .next()
             .unwrap_or_default()
             .contains("start_datetime"));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn create_absence_csv_writes_file() {
+        let dir = temp_dir();
+        create_absence_csv_named(&[sample_absence()], &dir, "absences.csv").expect("write csv");
+        let file_path = Path::new(&dir).join("absences.csv");
+        let contents = fs::read_to_string(&file_path).expect("read csv");
+        assert!(contents
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .contains("destination"));
         fs::remove_dir_all(&dir).ok();
     }
 }

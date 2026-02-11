@@ -7,10 +7,13 @@ use prchecker::eligibility::{
 };
 use prchecker::errors::{PrCheckerError, Result};
 use prchecker::events::{
-    create_time_in_canada_events, filter_events_by_range, find_current_or_most_recent_end_date,
+    create_absence_events, create_time_in_canada_events, filter_absence_events_by_range,
+    filter_events_by_range, find_current_or_most_recent_end_date,
 };
 use prchecker::models::PRStatus;
-use prchecker::output::{create_time_in_canada_csv, create_time_in_canada_csv_named};
+use prchecker::output::{
+    create_absence_csv_named, create_time_in_canada_csv, create_time_in_canada_csv_named,
+};
 use prchecker::presence::calculate_start_date;
 
 /// CLI arguments for the PR checker tool.
@@ -244,6 +247,19 @@ fn run_all(
         config.options.timezone_strict,
     )?;
 
+    let (absence_events, has_absence_calendar) = if let Some(url) = &config.calendars.absence_url {
+        (
+            create_absence_events(
+                url,
+                &config.options.acceptable_timezones,
+                config.options.timezone_strict,
+            )?,
+            true,
+        )
+    } else {
+        (Vec::new(), false)
+    };
+
     let mut all_calendar_events = Vec::new();
     all_calendar_events.extend_from_slice(&all_pr_events);
     all_calendar_events.extend_from_slice(&visit_events);
@@ -253,6 +269,10 @@ fn run_all(
         &config.outputs.csv_dir,
         "time-in-canada-all.csv",
     )?;
+
+    if has_absence_calendar {
+        create_absence_csv_named(&absence_events, &config.outputs.csv_dir, "absences-all.csv")?;
+    }
 
     let pr_min_required_days = pr_min_required_days.unwrap_or(config.pr.min_required_days);
     let pr_requirement_period_days =
@@ -274,6 +294,7 @@ fn run_all(
 
     let pr_output = check_pr_time_requirement(
         &all_pr_events,
+        &absence_events,
         pr_min_required_days,
         pr_requirement_period_days,
         planning_mode,
@@ -307,6 +328,7 @@ fn run_all(
     let citizen_output = check_citizenship_time_requirement(
         &all_pr_events,
         &visit_events,
+        &absence_events,
         application_date,
         citizen_min_required_days,
         citizen_requirement_period_days,
@@ -348,6 +370,19 @@ fn run_all(
         "time-in-canada-citizenship-rolling.csv",
     )?;
 
+    if has_absence_calendar {
+        let rolling_absences = filter_absence_events_by_range(
+            &absence_events,
+            citizen_window_start,
+            effective_end_date,
+        );
+        create_absence_csv_named(
+            &rolling_absences,
+            &config.outputs.csv_dir,
+            "absences-citizenship-rolling.csv",
+        )?;
+    }
+
     if matches!(config.outputs.format, OutputFormat::Json) {
         let value = serde_json::json!({
             "pr_check": pr_output,
@@ -381,10 +416,20 @@ fn run_pr_check(
         false,
         config.options.timezone_strict,
     )?;
+    let absence_events = if let Some(url) = &config.calendars.absence_url {
+        create_absence_events(
+            url,
+            &config.options.acceptable_timezones,
+            config.options.timezone_strict,
+        )?
+    } else {
+        Vec::new()
+    };
 
     let print_results = matches!(config.outputs.format, OutputFormat::Text);
     let output = check_pr_time_requirement(
         &all_pr_events,
+        &absence_events,
         min_required_days,
         requirement_period_days,
         planning_mode,
@@ -437,11 +482,21 @@ fn run_citizenship_check(
         false,
         config.options.timezone_strict,
     )?;
+    let absence_events = if let Some(url) = &config.calendars.absence_url {
+        create_absence_events(
+            url,
+            &config.options.acceptable_timezones,
+            config.options.timezone_strict,
+        )?
+    } else {
+        Vec::new()
+    };
 
     let print_results = matches!(config.outputs.format, OutputFormat::Text);
     let output = check_citizenship_time_requirement(
         &all_pr_events,
         &visit_events,
+        &absence_events,
         application_date,
         min_required_days,
         requirement_period_days,
@@ -473,6 +528,15 @@ fn run_csv(config: &Config, filter_to_present: Option<bool>, out: Option<String>
         config.options.timezone_strict,
     )?;
     create_time_in_canada_csv(&pr_events_present, &dir)?;
+
+    if let Some(url) = &config.calendars.absence_url {
+        let absences = create_absence_events(
+            url,
+            &config.options.acceptable_timezones,
+            config.options.timezone_strict,
+        )?;
+        create_absence_csv_named(&absences, &dir, "absences-all.csv")?;
+    }
     Ok(())
 }
 

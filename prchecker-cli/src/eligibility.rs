@@ -4,9 +4,9 @@ use serde::Serialize;
 use crate::errors::{PrCheckerError, Result};
 use crate::events::find_current_or_most_recent_end_date;
 use crate::forecast::{forecast_eligible_date, ForecastResult};
-use crate::models::{DailyPresence, Event, PRStatus};
+use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 use crate::presence::{
-    calculate_start_date, create_presence_list, filter_presence_list_by_end_date,
+    calculate_start_date, create_presence_list_with_absences, filter_presence_list_by_end_date,
     filter_presence_list_by_range,
 };
 
@@ -118,6 +118,7 @@ pub struct CitizenshipOutput {
 /// excluded entirely from this check; only PostPR events contribute.
 pub fn check_pr_time_requirement(
     events: &[Event],
+    absences: &[AbsenceEvent],
     min_required_time: i64,
     requirement_time_period: i64,
     planning_mode: bool,
@@ -128,7 +129,7 @@ pub fn check_pr_time_requirement(
         100.0 * min_required_time as f64 / requirement_time_period as f64
     );
 
-    let presence_list = create_presence_list(events);
+    let presence_list = create_presence_list_with_absences(events, absences);
     let post_pr_events: Vec<&Event> = events
         .iter()
         .filter(|event| event.pr_status == PRStatus::PostPR)
@@ -295,6 +296,7 @@ fn print_pr_output(output: &PrCheckOutput) {
 pub fn check_citizenship_time_requirement(
     pr_events: &[Event],
     temp_events: &[Event],
+    absences: &[AbsenceEvent],
     application_date: NaiveDate,
     min_required_time: i64,
     requirement_time_period: i64,
@@ -313,6 +315,7 @@ pub fn check_citizenship_time_requirement(
     let stats = citizenship_stats_on_date(
         pr_events,
         temp_events,
+        absences,
         application_date,
         min_required_time,
         requirement_time_period,
@@ -334,6 +337,7 @@ pub fn check_citizenship_time_requirement(
         Some(forecast_eligible_date(
             pr_events,
             temp_events,
+            absences,
             min_required_time,
             requirement_time_period,
             max_temp_contribution,
@@ -401,6 +405,7 @@ fn print_citizenship_output(
 pub fn citizenship_stats_on_date(
     pr_events: &[Event],
     temp_events: &[Event],
+    absences: &[AbsenceEvent],
     check_date: NaiveDate,
     min_required_time: i64,
     requirement_time_period: i64,
@@ -435,6 +440,7 @@ pub fn citizenship_stats_on_date(
     let details = calculate_days_at_date(
         pr_events,
         temp_events,
+        absences,
         check_date,
         requirement_time_period,
         max_temp_contribution,
@@ -482,6 +488,7 @@ pub fn citizenship_stats_on_date(
 pub fn is_eligible_on_date(
     pr_events: &[Event],
     temp_events: &[Event],
+    absences: &[AbsenceEvent],
     check_date: NaiveDate,
     min_required_time: i64,
     requirement_time_period: i64,
@@ -491,6 +498,7 @@ pub fn is_eligible_on_date(
     let stats = citizenship_stats_on_date(
         pr_events,
         temp_events,
+        absences,
         check_date,
         min_required_time,
         requirement_time_period,
@@ -510,6 +518,7 @@ pub fn is_eligible_on_date(
 pub fn calculate_days_at_date(
     pr_events: &[Event],
     temp_events: &[Event],
+    absences: &[AbsenceEvent],
     check_date: NaiveDate,
     requirement_time_period: i64,
     max_temp_contribution: i64,
@@ -527,13 +536,13 @@ pub fn calculate_days_at_date(
     };
 
     let filtered_pr_list = filter_presence_list_by_end_date(
-        &create_presence_list(pr_events),
+        &create_presence_list_with_absences(pr_events, absences),
         effective_end_date,
         requirement_time_period,
     );
 
     let (filtered_temp_list, temp_days_in_canada) = if !temp_events.is_empty() {
-        let temp_list = create_presence_list(temp_events);
+        let temp_list = create_presence_list_with_absences(temp_events, absences);
         let start = effective_end_date - Duration::days(requirement_time_period - 1);
         let end = pr_date - Duration::days(1);
         let filtered = filter_presence_list_by_range(&temp_list, start, end);
@@ -676,6 +685,7 @@ mod tests {
         let details = calculate_days_at_date(
             &pr_events,
             &temp_events,
+            &[],
             NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
             10,
             365,
@@ -697,6 +707,7 @@ mod tests {
         )];
         let details = calculate_days_at_date(
             &pr_events,
+            &[],
             &[],
             NaiveDate::from_ymd_opt(2024, 1, 10).unwrap(),
             5,
@@ -727,6 +738,7 @@ mod tests {
         let stats = citizenship_stats_on_date(
             &pr_events,
             &[],
+            &[],
             NaiveDate::from_ymd_opt(2024, 1, 12).unwrap(),
             1,
             10,
@@ -745,7 +757,7 @@ mod tests {
     fn check_pr_time_requirement_with_today_event() {
         let today = chrono::Local::now().date_naive();
         let events = vec![make_event(today, today, PRStatus::PostPR)];
-        let output = check_pr_time_requirement(&events, 1, 1, false, false).expect("output");
+        let output = check_pr_time_requirement(&events, &[], 1, 1, false, false).expect("output");
         assert!(output.today_stats.meets);
         assert_eq!(output.today_stats.days, 1);
         assert_eq!(output.today_stats.total_days, 1);

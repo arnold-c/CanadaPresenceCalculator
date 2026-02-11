@@ -32,6 +32,19 @@ pub struct Event {
     pub end_date_estimated: bool,
 }
 
+/// Recorded absence from Canada.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AbsenceEvent {
+    /// Exit datetime from Canada.
+    pub start_datetime: DateTime<FixedOffset>,
+    /// Re-entry datetime to Canada.
+    pub end_datetime: DateTime<FixedOffset>,
+    /// Destination country or location.
+    pub destination: String,
+    /// Reason for the absence.
+    pub reason: String,
+}
+
 /// Daily presence record for eligibility calculations.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DailyPresence {

@@ -4,7 +4,7 @@ use serde::Serialize;
 use crate::eligibility::{citizenship_stats_on_date, is_eligible_on_date};
 use crate::errors::Result;
 use crate::events::find_current_or_most_recent_end_date;
-use crate::models::Event;
+use crate::models::{AbsenceEvent, Event};
 
 /// Forecast details for citizenship eligibility.
 #[derive(Clone, Debug, Serialize)]
@@ -25,6 +25,7 @@ pub struct ForecastResult {
 pub fn forecast_eligible_date(
     pr_events: &[Event],
     temp_events: &[Event],
+    absences: &[AbsenceEvent],
     min_required_time: i64,
     requirement_time_period: i64,
     max_temp_contribution: i64,
@@ -55,6 +56,7 @@ pub fn forecast_eligible_date(
     let stats_at_last_event = citizenship_stats_on_date(
         pr_events,
         temp_events,
+        absences,
         last_event_end,
         min_required_time,
         requirement_time_period,
@@ -74,6 +76,7 @@ pub fn forecast_eligible_date(
         if is_eligible_on_date(
             pr_events,
             temp_events,
+            absences,
             candidate,
             min_required_time,
             requirement_time_period,
@@ -212,8 +215,8 @@ mod tests {
     fn forecast_eligible_date_returns_current_when_no_minimum() {
         let date = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
         let pr_events = vec![make_event(date, date)];
-        let result =
-            forecast_eligible_date(&pr_events, &[], 0, 1, 0, false, false, true).expect("forecast");
+        let result = forecast_eligible_date(&pr_events, &[], &[], 0, 1, 0, false, false, true)
+            .expect("forecast");
         assert_eq!(result.eligible_date, date);
         assert!(result.can_meet_with_current_events);
         assert_eq!(result.days_needed, 0);

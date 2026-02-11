@@ -16,3 +16,16 @@ cargo run -- pr-check
 cargo run -- citizenship-check --application-date 2027-01-01
 cargo run -- csv --out out
 ```
+
+### Absence calendar (optional)
+
+Absence events represent time outside Canada and are counted as full days
+strictly between the exit and re-entry dates. Use an additional calendar with:
+
+- `SUMMARY`: destination country (e.g., `United States`)
+- `DESCRIPTION`: reason for travel (free text)
+- `DTSTART`: exit datetime
+- `DTEND`: re-entry datetime
+
+When configured, the CLI writes `absences-all.csv` and
+`absences-citizenship-rolling.csv` alongside the other CSV exports.
