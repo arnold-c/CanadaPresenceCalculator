@@ -292,9 +292,14 @@ fn run_all(
 
     let print_results = matches!(config.outputs.format, OutputFormat::Text);
 
+    let mut alignment_events = Vec::new();
+    alignment_events.extend_from_slice(&all_pr_events);
+    alignment_events.extend_from_slice(&visit_events);
+
     let pr_output = check_pr_time_requirement(
         &all_pr_events,
         &absence_events,
+        &alignment_events,
         pr_min_required_days,
         pr_requirement_period_days,
         planning_mode,
@@ -416,6 +421,13 @@ fn run_pr_check(
         false,
         config.options.timezone_strict,
     )?;
+    let visit_events = create_time_in_canada_events(
+        &config.calendars.visit_url,
+        PRStatus::PrePR,
+        &config.options.acceptable_timezones,
+        false,
+        config.options.timezone_strict,
+    )?;
     let absence_events = if let Some(url) = &config.calendars.absence_url {
         create_absence_events(
             url,
@@ -427,9 +439,13 @@ fn run_pr_check(
     };
 
     let print_results = matches!(config.outputs.format, OutputFormat::Text);
+    let mut alignment_events = Vec::new();
+    alignment_events.extend_from_slice(&all_pr_events);
+    alignment_events.extend_from_slice(&visit_events);
     let output = check_pr_time_requirement(
         &all_pr_events,
         &absence_events,
+        &alignment_events,
         min_required_days,
         requirement_period_days,
         planning_mode,

@@ -121,6 +121,7 @@ pub struct CitizenshipOutput {
 pub fn check_pr_time_requirement(
     events: &[Event],
     absences: &[AbsenceEvent],
+    alignment_events: &[Event],
     min_required_time: i64,
     requirement_time_period: i64,
     planning_mode: bool,
@@ -131,7 +132,7 @@ pub fn check_pr_time_requirement(
         100.0 * min_required_time as f64 / requirement_time_period as f64
     );
 
-    validate_absence_presence_alignment(absences, events)?;
+    validate_absence_presence_alignment(absences, alignment_events)?;
 
     let presence_list = create_presence_list_with_absences(events, absences);
     let post_pr_events: Vec<&Event> = events
@@ -818,12 +819,52 @@ mod tests {
     fn check_pr_time_requirement_with_today_event() {
         let today = chrono::Local::now().date_naive();
         let events = vec![make_event(today, today, PRStatus::PostPR)];
-        let output = check_pr_time_requirement(&events, &[], 1, 1, false, false).expect("output");
+        let output =
+            check_pr_time_requirement(&events, &[], &events, 1, 1, false, false).expect("output");
         assert!(output.today_stats.meets);
         assert_eq!(output.today_stats.days, 1);
         assert_eq!(output.today_stats.total_days, 1);
         assert_eq!(output.last_event_end_date, today);
         assert!(!output.last_event_end_estimated);
         assert!(output.last_event_stats.is_none());
+    }
+
+    #[test]
+    fn check_pr_time_requirement_uses_alignment_events_for_absences() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let temp_events = vec![
+            make_event(
+                NaiveDate::from_ymd_opt(2021, 2, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2021, 2, 16).unwrap(),
+                PRStatus::PrePR,
+            ),
+            make_event(
+                NaiveDate::from_ymd_opt(2021, 2, 20).unwrap(),
+                NaiveDate::from_ymd_opt(2021, 3, 1).unwrap(),
+                PRStatus::PrePR,
+            ),
+        ];
+        let absences = vec![make_absence(
+            NaiveDate::from_ymd_opt(2021, 2, 16).unwrap(),
+            NaiveDate::from_ymd_opt(2021, 2, 20).unwrap(),
+        )];
+        let mut alignment_events = Vec::new();
+        alignment_events.extend_from_slice(&pr_events);
+        alignment_events.extend_from_slice(&temp_events);
+
+        let _ = check_pr_time_requirement(
+            &pr_events,
+            &absences,
+            &alignment_events,
+            1,
+            365,
+            false,
+            false,
+        )
+        .expect("output");
     }
 }
