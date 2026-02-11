@@ -666,14 +666,11 @@ pub fn check_citizenship_application_date(
     if application_date >= earliest_application_date {
         return Ok(());
     }
-    // print!(PrCheckerError::Date(format!(
-    //     "Application date {} is before the earliest eligible application date of {}",
-    //     application_date, earliest_application_date
-    // )));
-    Err(PrCheckerError::Date(format!(
-        "Application date {} is before the earliest eligible application date of {}",
+    eprint!(
+        "Warning: Application date {} is before the earliest eligible application date of {}\n",
         application_date, earliest_application_date
-    )))
+    );
+    Ok(())
 }
 
 #[cfg(test)]
