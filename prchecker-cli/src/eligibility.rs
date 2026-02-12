@@ -4,10 +4,12 @@ use serde::Serialize;
 use crate::errors::{PrCheckerError, Result};
 use crate::events::{find_current_or_most_recent_end_date, validate_absence_presence_alignment};
 use crate::forecast::{forecast_eligible_date, ForecastResult};
+use crate::intervals::{
+    absence_full_day_intervals, clip_interval, merge_intervals, subtract_intervals, DateInterval,
+};
 use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 use crate::presence::{
-    absence_dates, calculate_start_date, create_presence_list_with_absences,
-    filter_presence_list_by_range,
+    calculate_start_date, create_presence_list_with_absences, filter_presence_list_by_range,
 };
 
 /// Computed PR eligibility stats for a specific date.
@@ -581,35 +583,37 @@ pub fn calculate_days_at_date(
 
     let window_start_date =
         calculate_start_date(pr_date, effective_end_date, requirement_time_period);
-    let absence_days = absence_dates(absences);
-    let mut filtered_pr_list = Vec::new();
-    if window_start_date <= effective_end_date {
-        let mut current = window_start_date;
-        while current <= effective_end_date {
-            filtered_pr_list.push(DailyPresence {
-                date: current,
-                presence: !absence_days.contains(&current),
-                pr_status: PRStatus::PostPR,
-            });
-            current += Duration::days(1);
-        }
-    }
+    let absence_intervals = absence_full_day_intervals(absences);
 
-    let (filtered_temp_list, temp_days_in_canada) = if !temp_events.is_empty() {
-        let temp_list = create_presence_list_with_absences(temp_events, absences);
-        let start = effective_end_date - Duration::days(requirement_time_period - 1);
-        let end = pr_date - Duration::days(1);
-        let filtered = filter_presence_list_by_range(&temp_list, start, end);
-        let count = filtered.iter().filter(|presence| presence.presence).count() as i64;
-        (filtered, count)
+    let pr_window_intervals = if window_start_date <= effective_end_date {
+        vec![DateInterval {
+            start: window_start_date,
+            end: effective_end_date,
+        }]
     } else {
-        (Vec::new(), 0)
+        Vec::new()
     };
+    let pr_present_intervals = subtract_intervals(&pr_window_intervals, &absence_intervals);
+    let pr_days_in_canada = interval_days(&pr_present_intervals);
+    let filtered_pr_list = dense_presence_list(
+        window_start_date,
+        effective_end_date,
+        &pr_present_intervals,
+        PRStatus::PostPR,
+    );
 
-    let pr_days_in_canada = filtered_pr_list
-        .iter()
-        .filter(|presence| presence.presence)
-        .count() as i64;
+    let temp_window_start = effective_end_date - Duration::days(requirement_time_period - 1);
+    let temp_window_end = pr_date - Duration::days(1);
+    let temp_event_intervals =
+        clipped_event_intervals(temp_events, temp_window_start, temp_window_end);
+    let temp_present_intervals = subtract_intervals(&temp_event_intervals, &absence_intervals);
+    let temp_days_in_canada = interval_days(&temp_present_intervals);
+    let filtered_temp_list = dense_presence_list(
+        temp_window_start,
+        temp_window_end,
+        &temp_present_intervals,
+        PRStatus::PrePR,
+    );
 
     let temp_days_counted = if (temp_days_in_canada as f64) / 2.0 <= max_temp_contribution as f64 {
         (temp_days_in_canada as f64) / 2.0
@@ -627,6 +631,58 @@ pub fn calculate_days_at_date(
         filtered_pr_list,
         filtered_temp_list,
     })
+}
+
+fn clipped_event_intervals(
+    events: &[Event],
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Vec<DateInterval> {
+    if start > end {
+        return Vec::new();
+    }
+
+    let intervals: Vec<DateInterval> = events
+        .iter()
+        .filter_map(|event| {
+            let interval = DateInterval {
+                start: event.start_datetime.date_naive(),
+                end: event.end_datetime.date_naive(),
+            };
+            clip_interval(interval, start, end)
+        })
+        .collect();
+    merge_intervals(&intervals)
+}
+
+fn interval_days(intervals: &[DateInterval]) -> i64 {
+    intervals.iter().map(DateInterval::days_inclusive).sum()
+}
+
+fn dense_presence_list(
+    start: NaiveDate,
+    end: NaiveDate,
+    present_intervals: &[DateInterval],
+    pr_status: PRStatus,
+) -> Vec<DailyPresence> {
+    if start > end {
+        return Vec::new();
+    }
+
+    let mut list = Vec::new();
+    let mut current = start;
+    while current <= end {
+        let present = present_intervals
+            .iter()
+            .any(|interval| interval.start <= current && current <= interval.end);
+        list.push(DailyPresence {
+            date: current,
+            presence: present,
+            pr_status,
+        });
+        current += Duration::days(1);
+    }
+    list
 }
 
 fn citizenship_effective_end_date(
