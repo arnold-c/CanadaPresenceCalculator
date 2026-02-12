@@ -226,18 +226,6 @@ fn resolve_application_date(
     parse_date(trimmed)
 }
 
-fn citizenship_effective_end_date_for_csv(
-    application_date: chrono::NaiveDate,
-    current_or_recent_end: chrono::NaiveDate,
-    csv_planning_mode: bool,
-) -> chrono::NaiveDate {
-    let day_before_application = application_date - chrono::Duration::days(1);
-    if csv_planning_mode {
-        return day_before_application;
-    }
-    std::cmp::min(day_before_application, current_or_recent_end)
-}
-
 fn allocate_temp_eligible_days(interval_days: &[i64], max_temp_days: i64) -> Vec<f64> {
     let mut remaining = max_temp_days as f64;
     interval_days
@@ -745,30 +733,6 @@ mod tests {
             }
             other => panic!("unexpected error: {other:?}"),
         }
-    }
-
-    #[test]
-    fn citizenship_effective_end_date_for_csv_excludes_application_date() {
-        let application_date = chrono::NaiveDate::from_ymd_opt(2026, 2, 11).unwrap();
-        let current_or_recent_end = chrono::NaiveDate::from_ymd_opt(2026, 2, 11).unwrap();
-        let effective_end_date =
-            citizenship_effective_end_date_for_csv(application_date, current_or_recent_end, false);
-        assert_eq!(
-            effective_end_date,
-            chrono::NaiveDate::from_ymd_opt(2026, 2, 10).unwrap()
-        );
-    }
-
-    #[test]
-    fn citizenship_effective_end_date_for_csv_respects_earlier_recent_end() {
-        let application_date = chrono::NaiveDate::from_ymd_opt(2026, 2, 11).unwrap();
-        let current_or_recent_end = chrono::NaiveDate::from_ymd_opt(2026, 2, 8).unwrap();
-        let effective_end_date =
-            citizenship_effective_end_date_for_csv(application_date, current_or_recent_end, false);
-        assert_eq!(
-            effective_end_date,
-            chrono::NaiveDate::from_ymd_opt(2026, 2, 8).unwrap()
-        );
     }
 
     #[test]
