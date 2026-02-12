@@ -86,47 +86,6 @@ pub fn create_presence_list_with_absences(
     apply_absences_to_presence_list(&presence_list, &absence_days)
 }
 
-/// Filter presence list based on planning mode and window size.
-///
-/// Planning mode uses the final day present in the list (or today if empty),
-/// which allows future dates to be considered. Non-planning mode uses the
-/// "current or most recent" trip end date to avoid counting future events.
-pub fn filter_presence_list_by_mode(
-    presence_list: &[DailyPresence],
-    original_events: &[Event],
-    requirement_time_period: i64,
-    planning_mode: bool,
-) -> Vec<DailyPresence> {
-    let end_date = if planning_mode {
-        presence_list
-            .last()
-            .map(|presence| presence.date)
-            .unwrap_or_else(|| chrono::Local::now().date_naive())
-    } else {
-        find_current_or_most_recent_end_date(original_events)
-    };
-
-    filter_presence_list_by_end_date(presence_list, end_date, requirement_time_period)
-}
-
-/// Filter presence list by end date and window size.
-///
-/// The window start is computed with `calculate_start_date`, which ensures the
-/// rolling window never predates the first entry date. The resulting list
-/// includes explicit absence entries for dates with no presence.
-pub fn filter_presence_list_by_end_date(
-    presence_list: &[DailyPresence],
-    end_date: NaiveDate,
-    requirement_time_period: i64,
-) -> Vec<DailyPresence> {
-    if presence_list.is_empty() {
-        return Vec::new();
-    }
-
-    let start_date = calculate_start_date(presence_list[0].date, end_date, requirement_time_period);
-    filter_presence_list_by_range(presence_list, start_date, end_date)
-}
-
 /// Filter presence list to a specific date range.
 ///
 /// The returned list is dense and contiguous: any date between start and end
@@ -304,12 +263,5 @@ mod tests {
         let end = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
         let start = calculate_start_date(entry, end, 5);
         assert_eq!(start, NaiveDate::from_ymd_opt(2024, 1, 6).unwrap());
-    }
-
-    #[test]
-    fn filter_presence_list_by_end_date_empty_returns_empty() {
-        let end = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
-        let filtered = filter_presence_list_by_end_date(&[], end, 5);
-        assert!(filtered.is_empty());
     }
 }
