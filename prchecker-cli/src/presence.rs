@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, NaiveDate};
 
-use crate::events::find_current_or_most_recent_end_date;
 use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 
 /// Expand events into a de-duplicated daily presence list.
