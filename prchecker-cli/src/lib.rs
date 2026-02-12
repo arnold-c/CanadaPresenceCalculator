@@ -10,6 +10,8 @@ pub mod errors;
 pub mod events;
 /// Forecasting logic for eligibility dates.
 pub mod forecast;
+/// Date interval helpers for windowed calculations.
+pub mod intervals;
 /// Core domain models.
 pub mod models;
 /// Output helpers for CSV and directories.
