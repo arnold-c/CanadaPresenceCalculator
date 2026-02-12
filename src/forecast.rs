@@ -91,7 +91,7 @@ pub fn forecast_eligible_date(
                 force_forecast_message,
             };
             if print_results {
-                print_forecast_results(&result, min_required_time, requirement_time_period);
+                print_forecast_results(&result);
             }
             return Ok(result);
         }
@@ -116,7 +116,7 @@ pub fn forecast_eligible_date(
             force_forecast_message,
         };
         if print_results {
-            print_forecast_results(&result, min_required_time, requirement_time_period);
+            print_forecast_results(&result);
         }
         return Ok(result);
     }
@@ -146,19 +146,14 @@ pub fn forecast_eligible_date(
         force_forecast_message,
     };
     if print_results {
-        print_forecast_results(&result, min_required_time, requirement_time_period);
+        print_forecast_results(&result);
     }
 
     Ok(result)
 }
 
 /// Print human-friendly forecast results.
-pub fn print_forecast_results(
-    result: &ForecastResult,
-    min_required_time: i64,
-    requirement_time_period: i64,
-) {
-    let min_required_time_pct = 100.0 * min_required_time as f64 / requirement_time_period as f64;
+pub fn print_forecast_results(result: &ForecastResult) {
     let mode_description = if result.planning_mode {
         "all calendar entries"
     } else {
@@ -174,16 +169,8 @@ pub fn print_forecast_results(
         println!("you can apply for citizenship on or after this date.");
     } else {
         println!("📅 Forecasted eligible date: {}", result.eligible_date);
-        println!("\nBased on {mode_description},");
-        println!("assuming continuous presence in Canada from the last calendar entry,");
-        println!(
-            "you will need {} more days to meet the requirement",
-            result.days_needed
-        );
-        println!(
-            "of {} days out of {} days ({:.1}%).",
-            min_required_time, requirement_time_period, min_required_time_pct
-        );
+        println!("\nBased on {mode_description}, assuming continuous presence");
+        println!("in Canada from the last calendar entry,");
     }
 
     println!("{}", "=".repeat(60));

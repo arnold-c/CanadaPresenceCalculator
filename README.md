@@ -1,15 +1,16 @@
-# PRChecker
+# Canada Presence Calculator
 
-[![Build Status](https://github.com/arnold-c/PRChecker.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/arnold-c/PRChecker.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![Build Status](https://github.com/arnold-c/CanadaPresenceCalculator/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/arnold-c/CanadaPresenceCalculator/actions/workflows/CI.yml?query=branch%3Amain)
 [![Aqua](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 
-## Rust CLI (prchecker)
+## CLI (`canada-presence-calculator`)
 
-The Rust CLI lives in `prchecker-cli` and uses `prchecker.toml` by default.
+The CLI uses `canada-presence-calculator.toml` by default.
 
 ### Purpose
 
-PRChecker is a calendar-driven tracker for PR and citizenship eligibility.
+Canada Presence Calculator is a calendar-driven tracker for PR and
+citizenship eligibility.
 It is designed so you can maintain travel history in calendars, routinely
 check status automatically, and export CSVs that make it easier to fill out the
 official Government of Canada presence calculator instead of re-entering trips
@@ -20,11 +21,10 @@ every time.
 Requirements: Rust (stable) and Cargo.
 
 ```bash
-git clone https://github.com/arnold-c/PRChecker.jl.git
-cd PRChecker
+git clone https://github.com/arnold-c/CanadaPresenceCalculator.git
+cd CanadaPresenceCalculator
 
-# edit prchecker.toml first (see configuration below)
-cd prchecker-cli
+# edit canada-presence-calculator.toml first (see configuration below)
 
 # run from source
 cargo run -- run
@@ -34,13 +34,13 @@ cargo run -- csv --out out
 
 # or build a binary
 cargo build --release
-./target/release/prchecker run
+./target/release/canada-presence-calculator run
 ```
 
-The CLI loads `prchecker.toml` from the repository root by default. Use
+The CLI loads `canada-presence-calculator.toml` from the repository root by default. Use
 `--config path/to/file.toml` to point at a different file.
 
-### Configuration (prchecker.toml)
+### Configuration (canada-presence-calculator.toml)
 
 Required fields:
 - `calendars.pr_url` and `calendars.visit_url` must be HTTPS URLs to iCal files.
@@ -113,7 +113,7 @@ You will typically keep three calendars. All timestamps must be datetimes
 
 ### How days are calculated
 
-Rules in this tool are based on the code in `prchecker-cli` and aligned with the
+Rules in this tool are based on the code in `src` and aligned with the
 Government of Canada presence calculator FAQ:
 https://eservices.cic.gc.ca/rescalc/redir.do?redir=faq
 

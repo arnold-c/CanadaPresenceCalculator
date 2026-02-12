@@ -11,7 +11,7 @@ pub fn get_cal(url: &str) -> Result<String> {
     }
 
     let client = reqwest::blocking::Client::builder()
-        .user_agent("prchecker/0.1.0")
+        .user_agent("canada-presence-calculator/0.1.0")
         .build()?;
     let response = client.get(url).send()?;
     let status = response.status();

@@ -1,11 +1,10 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::{Duration, NaiveDate, TimeZone};
+use chrono::{Duration, NaiveDate};
 
 use crate::errors::Result;
-use crate::intervals::DateInterval;
-use crate::models::{AbsenceEvent, Event, PRStatus};
+use crate::models::{AbsenceEvent, Event};
 
 /// Build a path under the default output directory.
 pub fn outdir<P: AsRef<Path>>(paths: &[P]) -> String {
@@ -99,85 +98,6 @@ pub fn create_absence_csv_named(
     Ok(())
 }
 
-pub fn allocate_temp_eligible_days(interval_days: &[i64], max_temp_days: i64) -> Vec<f64> {
-    let mut remaining = max_temp_days as f64;
-    interval_days
-        .iter()
-        .map(|days| {
-            if remaining <= 0.0 {
-                return 0.0;
-            }
-            let weighted = *days as f64 * 0.5;
-            let eligible = weighted.min(remaining);
-            remaining -= eligible;
-            eligible
-        })
-        .collect()
-}
-
-pub fn build_interval_events(
-    intervals: &[DateInterval],
-    pr_status: PRStatus,
-    source_events: &[Event],
-    max_temp_days: Option<i64>,
-) -> Vec<Event> {
-    if intervals.is_empty() {
-        return Vec::new();
-    }
-
-    let interval_days: Vec<i64> = intervals.iter().map(DateInterval::days_inclusive).collect();
-    let temp_eligible_days = if pr_status == PRStatus::PrePR {
-        allocate_temp_eligible_days(&interval_days, max_temp_days.unwrap_or(0))
-    } else {
-        Vec::new()
-    };
-
-    intervals
-        .iter()
-        .enumerate()
-        .map(|(index, interval)| {
-            let source = source_events
-                .iter()
-                .find(|event| {
-                    event.start_datetime.date_naive() <= interval.start
-                        && interval.start <= event.end_datetime.date_naive()
-                })
-                .or_else(|| source_events.first());
-
-            let offset = source
-                .map(|event| *event.start_datetime.offset())
-                .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-            let start_naive = interval.start.and_hms_opt(0, 0, 0).unwrap();
-            let end_naive = interval.end.and_hms_opt(23, 59, 59).unwrap();
-            let start_datetime = offset.from_local_datetime(&start_naive).single().unwrap();
-            let end_datetime = offset.from_local_datetime(&end_naive).single().unwrap();
-
-            let total_days = interval_days[index];
-            let eligible_days = if pr_status == PRStatus::PrePR {
-                temp_eligible_days[index]
-            } else {
-                total_days as f64
-            };
-
-            Event {
-                start_datetime,
-                end_datetime,
-                total_days,
-                eligible_days,
-                pr_status,
-                entry_port: source
-                    .map(|event| event.entry_port.clone())
-                    .unwrap_or_else(|| "N/A".to_string()),
-                exit_port: source
-                    .map(|event| event.exit_port.clone())
-                    .unwrap_or_else(|| "N/A".to_string()),
-                notes: source.map(|event| event.notes.clone()).unwrap_or_default(),
-                end_date_estimated: false,
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +109,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        path.push(format!("prchecker_out_{nanos}"));
+        path.push(format!("canada_presence_calculator_out_{nanos}"));
         path.to_string_lossy().to_string()
     }
 
@@ -276,67 +196,6 @@ mod tests {
             .unwrap_or_default()
             .contains("destination"));
         fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn allocate_temp_eligible_days_caps_weighted_total() {
-        let eligible = allocate_temp_eligible_days(&[3, 3], 2);
-        assert_eq!(eligible, vec![1.5, 0.5]);
-    }
-
-    #[test]
-    fn build_interval_events_uses_counted_day_bounds() {
-        let offset = chrono::FixedOffset::east_opt(0).unwrap();
-        let source_start = chrono::NaiveDate::from_ymd_opt(2021, 2, 12)
-            .unwrap()
-            .and_hms_opt(8, 0, 0)
-            .unwrap();
-        let source_end = chrono::NaiveDate::from_ymd_opt(2024, 4, 4)
-            .unwrap()
-            .and_hms_opt(20, 0, 0)
-            .unwrap();
-        let source = vec![Event {
-            start_datetime: offset.from_local_datetime(&source_start).single().unwrap(),
-            end_datetime: offset.from_local_datetime(&source_end).single().unwrap(),
-            entry_port: "YYZ".to_string(),
-            exit_port: "YVR".to_string(),
-            total_days: 1,
-            eligible_days: 1.0,
-            pr_status: PRStatus::PrePR,
-            notes: String::new(),
-            end_date_estimated: false,
-        }];
-        let intervals = vec![DateInterval {
-            start: chrono::NaiveDate::from_ymd_opt(2021, 2, 12).unwrap(),
-            end: chrono::NaiveDate::from_ymd_opt(2021, 2, 13).unwrap(),
-        }];
-
-        let events = build_interval_events(&intervals, PRStatus::PrePR, &source, Some(365));
-        assert_eq!(events.len(), 1);
-        assert_eq!(
-            events[0].start_datetime,
-            offset
-                .from_local_datetime(
-                    &chrono::NaiveDate::from_ymd_opt(2021, 2, 12)
-                        .unwrap()
-                        .and_hms_opt(0, 0, 0)
-                        .unwrap(),
-                )
-                .single()
-                .unwrap()
-        );
-        assert_eq!(
-            events[0].end_datetime,
-            offset
-                .from_local_datetime(
-                    &chrono::NaiveDate::from_ymd_opt(2021, 2, 13)
-                        .unwrap()
-                        .and_hms_opt(23, 59, 59)
-                        .unwrap(),
-                )
-                .single()
-                .unwrap()
-        );
     }
 }
 

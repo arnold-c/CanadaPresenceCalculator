@@ -756,7 +756,7 @@ pub fn check_citizenship_application_date(
         return Ok(());
     }
     eprint!(
-        "Warning: Application date {} is before the earliest eligible application date of {}\n",
+        "Warning: Citizenship application date {} is before the earliest eligible application date of {}\n",
         application_date, earliest_application_date
     );
     Ok(())

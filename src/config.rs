@@ -213,7 +213,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        path.push(format!("prchecker_config_{nanos}.toml"));
+        path.push(format!("canada_presence_calculator_config_{nanos}.toml"));
         fs::write(&path, contents).expect("write temp config");
         path
     }

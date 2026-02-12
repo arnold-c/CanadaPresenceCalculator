@@ -1,25 +1,23 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::{Path, PathBuf};
 
-use prchecker::config::{Config, OutputFormat};
-use prchecker::eligibility::{
-    check_citizenship_time_requirement, check_pr_time_requirement, citizenship_counted_intervals,
-    get_pr_date,
+use canada_presence_calculator::config::{Config, OutputFormat};
+use canada_presence_calculator::eligibility::{
+    check_citizenship_time_requirement, check_pr_time_requirement, get_pr_date,
 };
-use prchecker::errors::{PrCheckerError, Result};
-use prchecker::events::{
+use canada_presence_calculator::errors::{PrCheckerError, Result};
+use canada_presence_calculator::events::{
     create_absence_events, create_time_in_canada_events, filter_absence_events_by_range,
-    filter_events_by_range,
+    filter_events_by_range, find_current_or_most_recent_end_date,
 };
-use prchecker::models::PRStatus;
-use prchecker::output::{
-    build_interval_events, create_absence_csv_named, create_time_in_canada_csv,
-    create_time_in_canada_csv_named,
+use canada_presence_calculator::models::PRStatus;
+use canada_presence_calculator::output::{
+    create_absence_csv_named, create_time_in_canada_csv, create_time_in_canada_csv_named,
 };
 
-/// CLI arguments for the PR checker tool.
+/// CLI arguments for the Canada presence calculator.
 #[derive(Parser)]
-#[command(name = "prchecker")]
+#[command(name = "canada-presence-calculator")]
 #[command(about = "PR and citizenship time-in-Canada checker")]
 struct Cli {
     /// Optional config file path.
@@ -197,12 +195,12 @@ fn resolve_config_path(path: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = path {
         return Ok(path.to_path_buf());
     }
-    let default = PathBuf::from("prchecker.toml");
+    let default = PathBuf::from("canada-presence-calculator.toml");
     if default.exists() {
         return Ok(default);
     }
     Err(PrCheckerError::Config(
-        "No config file provided and prchecker.toml not found".to_string(),
+        "No config file provided and canada-presence-calculator.toml not found".to_string(),
     ))
 }
 
@@ -359,26 +357,27 @@ fn run_all(
         print_results,
     )?;
 
-    let counted = citizenship_counted_intervals(
-        &all_pr_events,
-        &visit_events,
-        &absence_events,
-        application_date,
-        citizen_requirement_period_days,
-        csv_planning_mode,
-    )?;
+    let effective_end_date = if csv_planning_mode {
+        application_date
+    } else {
+        let current_or_recent_end = find_current_or_most_recent_end_date(&all_calendar_events);
+        std::cmp::min(application_date, current_or_recent_end)
+    };
+    let citizen_window_start =
+        effective_end_date - chrono::Duration::days(citizen_requirement_period_days - 1);
+    let temp_window_start = citizen_window_start;
+    let temp_window_end = pr_start_date - chrono::Duration::days(1);
 
-    let mut citizen_events = build_interval_events(
-        &counted.pr_present_intervals,
-        PRStatus::PostPR,
+    let mut citizen_events = Vec::new();
+    citizen_events.extend_from_slice(&filter_events_by_range(
         &all_pr_events,
-        None,
-    );
-    citizen_events.extend_from_slice(&build_interval_events(
-        &counted.temp_present_intervals,
-        PRStatus::PrePR,
+        citizen_window_start,
+        effective_end_date,
+    ));
+    citizen_events.extend_from_slice(&filter_events_by_range(
         &visit_events,
-        Some(max_temp_days),
+        temp_window_start,
+        temp_window_end,
     ));
     citizen_events.sort_by_key(|event| event.start_datetime);
     create_time_in_canada_csv_named(
@@ -388,8 +387,6 @@ fn run_all(
     )?;
 
     if has_absence_calendar {
-        let citizen_window_start = counted.temp_window_start;
-        let effective_end_date = counted.pr_window_end;
         let first_exit_date = all_calendar_events
             .iter()
             .map(|event| event.end_datetime.date_naive())
@@ -588,7 +585,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        path.push(format!("prchecker_config_{nanos}.toml"));
+        path.push(format!("canada_presence_calculator_config_{nanos}.toml"));
         fs::write(&path, "").expect("write temp file");
         path
     }
