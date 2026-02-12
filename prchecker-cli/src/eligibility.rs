@@ -5,7 +5,7 @@ use crate::errors::{PrCheckerError, Result};
 use crate::events::{find_current_or_most_recent_end_date, validate_absence_presence_alignment};
 use crate::forecast::{forecast_eligible_date, ForecastResult};
 use crate::intervals::{
-    absence_full_day_intervals, clip_interval, merge_intervals, subtract_intervals, DateInterval,
+    absence_full_day_intervals, clipped_event_intervals, subtract_intervals, DateInterval,
 };
 use crate::models::{AbsenceEvent, DailyPresence, Event, PRStatus};
 use crate::presence::{
@@ -678,28 +678,6 @@ pub fn citizenship_counted_intervals(
         pr_present_intervals,
         temp_present_intervals,
     })
-}
-
-fn clipped_event_intervals(
-    events: &[Event],
-    start: NaiveDate,
-    end: NaiveDate,
-) -> Vec<DateInterval> {
-    if start > end {
-        return Vec::new();
-    }
-
-    let intervals: Vec<DateInterval> = events
-        .iter()
-        .filter_map(|event| {
-            let interval = DateInterval {
-                start: event.start_datetime.date_naive(),
-                end: event.end_datetime.date_naive(),
-            };
-            clip_interval(interval, start, end)
-        })
-        .collect();
-    merge_intervals(&intervals)
 }
 
 fn interval_days(intervals: &[DateInterval]) -> i64 {

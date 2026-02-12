@@ -1,6 +1,6 @@
 use chrono::{Duration, NaiveDate};
 
-use crate::models::AbsenceEvent;
+use crate::models::{AbsenceEvent, Event};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DateInterval {
@@ -122,6 +122,28 @@ pub fn absence_full_day_intervals(absences: &[AbsenceEvent]) -> Vec<DateInterval
     merge_intervals(&intervals)
 }
 
+pub fn clipped_event_intervals(
+    events: &[Event],
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Vec<DateInterval> {
+    if start > end {
+        return Vec::new();
+    }
+
+    let intervals: Vec<DateInterval> = events
+        .iter()
+        .filter_map(|event| {
+            let interval = DateInterval {
+                start: event.start_datetime.date_naive(),
+                end: event.end_datetime.date_naive(),
+            };
+            clip_interval(interval, start, end)
+        })
+        .collect();
+    merge_intervals(&intervals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +162,23 @@ mod tests {
             end_datetime: offset.from_local_datetime(&end).single().unwrap(),
             destination: "United States".to_string(),
             reason: "work".to_string(),
+        }
+    }
+
+    fn make_event(start: NaiveDate, end: NaiveDate) -> Event {
+        let offset = chrono::FixedOffset::east_opt(0).unwrap();
+        let start = start.and_hms_opt(0, 0, 0).unwrap();
+        let end = end.and_hms_opt(0, 0, 0).unwrap();
+        Event {
+            start_datetime: offset.from_local_datetime(&start).single().unwrap(),
+            end_datetime: offset.from_local_datetime(&end).single().unwrap(),
+            entry_port: "YYZ".to_string(),
+            exit_port: "YYZ".to_string(),
+            total_days: 1,
+            eligible_days: 1.0,
+            pr_status: crate::models::PRStatus::PostPR,
+            notes: String::new(),
+            end_date_estimated: false,
         }
     }
 
@@ -230,5 +269,21 @@ mod tests {
             end: d(2024, 1, 1),
         };
         assert_eq!(interval.days_inclusive(), 1);
+    }
+
+    #[test]
+    fn clipped_event_intervals_merges_after_clipping() {
+        let events = vec![
+            make_event(d(2024, 1, 1), d(2024, 1, 4)),
+            make_event(d(2024, 1, 5), d(2024, 1, 9)),
+        ];
+        let clipped = clipped_event_intervals(&events, d(2024, 1, 3), d(2024, 1, 6));
+        assert_eq!(
+            clipped,
+            vec![DateInterval {
+                start: d(2024, 1, 3),
+                end: d(2024, 1, 6),
+            }]
+        );
     }
 }
