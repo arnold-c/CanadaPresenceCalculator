@@ -75,6 +75,23 @@ pub struct DaysAtDateDetails {
     pub filtered_temp_list: Vec<DailyPresence>,
 }
 
+/// Canonical counted citizenship intervals for a check date.
+#[derive(Clone, Debug)]
+pub struct CitizenshipCountedIntervals {
+    /// PR window start date.
+    pub pr_window_start: NaiveDate,
+    /// PR window end date.
+    pub pr_window_end: NaiveDate,
+    /// Temporary window start date.
+    pub temp_window_start: NaiveDate,
+    /// Temporary window end date.
+    pub temp_window_end: NaiveDate,
+    /// PR counted intervals after absences.
+    pub pr_present_intervals: Vec<DateInterval>,
+    /// Temporary counted intervals after absences.
+    pub temp_present_intervals: Vec<DateInterval>,
+}
+
 /// Computed citizenship eligibility statistics.
 #[derive(Clone, Debug, Serialize)]
 pub struct CitizenshipStats {
@@ -577,41 +594,28 @@ pub fn calculate_days_at_date(
     max_temp_contribution: i64,
     planning_mode: bool,
 ) -> Result<DaysAtDateDetails> {
-    let pr_date = get_pr_date(pr_events)?;
-    let effective_end_date =
-        citizenship_effective_end_date(pr_events, temp_events, check_date, planning_mode);
+    let counted = citizenship_counted_intervals(
+        pr_events,
+        temp_events,
+        absences,
+        check_date,
+        requirement_time_period,
+        planning_mode,
+    )?;
 
-    let window_start_date =
-        calculate_start_date(pr_date, effective_end_date, requirement_time_period);
-    let absence_intervals = absence_full_day_intervals(absences);
-
-    let pr_window_intervals = if window_start_date <= effective_end_date {
-        vec![DateInterval {
-            start: window_start_date,
-            end: effective_end_date,
-        }]
-    } else {
-        Vec::new()
-    };
-    let pr_present_intervals = subtract_intervals(&pr_window_intervals, &absence_intervals);
-    let pr_days_in_canada = interval_days(&pr_present_intervals);
+    let pr_days_in_canada = interval_days(&counted.pr_present_intervals);
     let filtered_pr_list = dense_presence_list(
-        window_start_date,
-        effective_end_date,
-        &pr_present_intervals,
+        counted.pr_window_start,
+        counted.pr_window_end,
+        &counted.pr_present_intervals,
         PRStatus::PostPR,
     );
 
-    let temp_window_start = effective_end_date - Duration::days(requirement_time_period - 1);
-    let temp_window_end = pr_date - Duration::days(1);
-    let temp_event_intervals =
-        clipped_event_intervals(temp_events, temp_window_start, temp_window_end);
-    let temp_present_intervals = subtract_intervals(&temp_event_intervals, &absence_intervals);
-    let temp_days_in_canada = interval_days(&temp_present_intervals);
+    let temp_days_in_canada = interval_days(&counted.temp_present_intervals);
     let filtered_temp_list = dense_presence_list(
-        temp_window_start,
-        temp_window_end,
-        &temp_present_intervals,
+        counted.temp_window_start,
+        counted.temp_window_end,
+        &counted.temp_present_intervals,
         PRStatus::PrePR,
     );
 
@@ -630,6 +634,49 @@ pub fn calculate_days_at_date(
         temp_days_counted,
         filtered_pr_list,
         filtered_temp_list,
+    })
+}
+
+/// Build canonical PR and temporary counted intervals for citizenship.
+pub fn citizenship_counted_intervals(
+    pr_events: &[Event],
+    temp_events: &[Event],
+    absences: &[AbsenceEvent],
+    check_date: NaiveDate,
+    requirement_time_period: i64,
+    planning_mode: bool,
+) -> Result<CitizenshipCountedIntervals> {
+    let pr_date = get_pr_date(pr_events)?;
+    let effective_end_date =
+        citizenship_effective_end_date(pr_events, temp_events, check_date, planning_mode);
+    let pr_window_start =
+        calculate_start_date(pr_date, effective_end_date, requirement_time_period);
+    let pr_window_end = effective_end_date;
+
+    let absence_intervals = absence_full_day_intervals(absences);
+    let pr_window_intervals = if pr_window_start <= pr_window_end {
+        vec![DateInterval {
+            start: pr_window_start,
+            end: pr_window_end,
+        }]
+    } else {
+        Vec::new()
+    };
+    let pr_present_intervals = subtract_intervals(&pr_window_intervals, &absence_intervals);
+
+    let temp_window_start = effective_end_date - Duration::days(requirement_time_period - 1);
+    let temp_window_end = pr_date - Duration::days(1);
+    let temp_event_intervals =
+        clipped_event_intervals(temp_events, temp_window_start, temp_window_end);
+    let temp_present_intervals = subtract_intervals(&temp_event_intervals, &absence_intervals);
+
+    Ok(CitizenshipCountedIntervals {
+        pr_window_start,
+        pr_window_end,
+        temp_window_start,
+        temp_window_end,
+        pr_present_intervals,
+        temp_present_intervals,
     })
 }
 
@@ -948,6 +995,44 @@ mod tests {
             NaiveDate::from_ymd_opt(2021, 2, 12).unwrap()
         );
         assert_eq!(stats.pr_total_days, 677);
+    }
+
+    #[test]
+    fn citizenship_counted_intervals_use_application_day_cutoff() {
+        let pr_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 2, 11).unwrap(),
+            PRStatus::PostPR,
+        )];
+        let temp_events = vec![make_event(
+            NaiveDate::from_ymd_opt(2021, 2, 12).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 4, 4).unwrap(),
+            PRStatus::PrePR,
+        )];
+        let intervals = citizenship_counted_intervals(
+            &pr_events,
+            &temp_events,
+            &[],
+            NaiveDate::from_ymd_opt(2026, 2, 11).unwrap(),
+            5 * 365,
+            true,
+        )
+        .expect("intervals");
+
+        assert_eq!(
+            intervals.pr_window_end,
+            NaiveDate::from_ymd_opt(2026, 2, 10).unwrap()
+        );
+        assert_eq!(
+            intervals.temp_window_start,
+            NaiveDate::from_ymd_opt(2021, 2, 12).unwrap()
+        );
+        let pr_days: i64 = intervals
+            .pr_present_intervals
+            .iter()
+            .map(|interval| interval.days_inclusive())
+            .sum();
+        assert_eq!(pr_days, 677);
     }
 
     #[test]
